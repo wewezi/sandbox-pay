@@ -57,8 +57,7 @@ func (s *GroupService) TestOrderInfo(orderNo string) (*TestOrderInfo, error) {
 	return out, nil
 }
 
-// TestOrderCaller lets an administrator choose project and token attribution.
-// The project's webhook secret signs callbacks, including tests with no token.
+// TestOrderCaller 选择测试订单的项目与令牌归属，回调使用项目独立密钥。
 func (s *GroupService) TestOrderCaller(apiKeyID *int64) (OrderCaller, error) {
 	if apiKeyID == nil {
 		group, err := s.DefaultGroup()

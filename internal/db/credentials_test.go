@@ -187,7 +187,7 @@ func TestVersion2CredentialsMigrationPreservesLegacyCallbacks(t *testing.T) {
 	if err := store.db.QueryRow(`SELECT COUNT(*) FROM "api_keys" WHERE "key" IN ('old-key', 'disabled-old-key')`).Scan(&rawMatches); err != nil || rawMatches != 0 {
 		t.Fatalf("plaintext credentials remained in API storage: count=%d err=%v", rawMatches, err)
 	}
-	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != latestSchemaVersion {
 		t.Fatalf("credential migration version=%d err=%v", version, err)
 	}
 	group, err := store.Groups.FindByID(1)

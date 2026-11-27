@@ -5,8 +5,9 @@ import (
 	"fmt"
 )
 
-// migrate upgrades transactionally, retaining business history and legacy
-// callback signing snapshots while replacing authentication tokens with hashes.
+const latestSchemaVersion = 6
+
+// migrate 在事务中升级结构，保留业务记录与回调密钥快照。
 func migrate(conn *sql.DB) error {
 	tx, err := conn.Begin()
 	if err != nil {
@@ -17,8 +18,8 @@ func migrate(conn *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 5 {
-		return fmt.Errorf("数据库版本 %d 比当前程序支持的版本 5 更新", version)
+	if version > latestSchemaVersion {
+		return fmt.Errorf("数据库版本 %d 比当前程序支持的版本 %d 更新", version, latestSchemaVersion)
 	}
 	if version < 1 {
 		if err := migrateVersion1(tx); err != nil {
@@ -52,11 +53,18 @@ PRAGMA user_version = 2;`); err != nil {
 			return err
 		}
 	}
+	if version < 6 {
+		if err := migrateRefundAmountsVersion6(tx); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 6`); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
-// migrateVersion1 remains a separate step so v0 constraints and v2 request
-// metadata are committed together or rolled back together.
+// migrateVersion1 的约束升级与后续请求元数据变更在同一事务中提交。
 func migrateVersion1(tx *sql.Tx) error {
 	rows, err := tx.Query(`PRAGMA table_info("payment_orders")`)
 	if err != nil {

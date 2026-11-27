@@ -11,7 +11,7 @@ import { validateForm } from './services/form';
 
 const PAGE_SIZE = 50;
 const STATUS: Readonly<Record<number, readonly [string, string]>> = {
-  0: ['待发送', 'info'], 1: ['成功', 'ok'], 2: ['失败重试中', 'warn'], 3: ['重试耗尽', 'err'],
+  0: ['待发送', 'info'], 1: ['成功', 'ok'], 2: ['失败重试中', 'warn'], 3: ['重试已用完', 'err'],
 };
 type Tab = 'api' | 'callbacks';
 type UsageFilters = { groupId: string; apiKeyId: string; method: string; status: string; keyword: string; dateFrom: string; dateTo: string };
@@ -233,6 +233,16 @@ class SpNotificationsPage extends LitElement {
     void this.load(1);
   }
 
+  private selectCallbackStatus(status: string) {
+    this.selectedStatus = this.appliedStatus = status;
+    this.selectedOrderNo = this.appliedOrderNo;
+    this.items = [];
+    this.total = 0;
+    this.closeDetail();
+    this.updateURL();
+    void this.load(1);
+  }
+
   private clearFilters() {
     if (this.tab === 'api') {
       this.usageFilters = emptyFilters();
@@ -309,7 +319,7 @@ class SpNotificationsPage extends LitElement {
     try {
       await api.post(`/admin/notifications/${notification.id}/replay`, undefined, { signal: request });
       if (request.aborted || !this.isConnected) return;
-      ok('已重新入队，等待发送');
+      ok('已安排重发');
       if (this.tab === 'callbacks') await this.load(this.page);
       if (this.selectedCallback?.id === notification.id) await this.loadCallbackDetail(notification.id);
     } catch (error: unknown) {
@@ -448,7 +458,8 @@ class SpNotificationsPage extends LitElement {
       <td class="small" data-attempt>${notification.lastAttemptAt ? html`<time datetime=${notification.lastAttemptAt}>${dateTime(notification.lastAttemptAt)}</time>` : '—'}</td>
       <td class="small" data-created><time datetime=${notification.createdAt}>${dateTime(notification.createdAt)}</time></td>
       <td class="acts" data-acts><button type="button" class="link" data-callback-detail @click=${(event: Event) => this.openCallback(notification, event)}>详情</button>
-        ${notification.status !== 1 ? html`<button type="button" class="link" ?disabled=${busy} @click=${() => void this.replay(notification)}>${busy ? '处理中…' : '重发'}</button>` : nothing}</td>
+        ${notification.status !== 1 ? html`<button type="button" class=${notification.status === 2 || notification.status === 3 ? 'priority-action' : 'link'} data-replay-callback
+          ?disabled=${busy} @click=${() => void this.replay(notification)}>${busy ? '处理中…' : '重发回调'}</button>` : nothing}</td>
     </tr>`;
   }
 
@@ -456,12 +467,12 @@ class SpNotificationsPage extends LitElement {
     const filters = this.usageFilters;
     const tokens = filters.groupId ? this.tokens.filter((token) => String(token.groupId) === filters.groupId) : this.tokens;
     return html`<section class="usage-content" id="api-panel" role="tabpanel" aria-labelledby="api-tab">
-      <div class="stats usage-stats" aria-label="调用汇总" aria-busy=${this.usageLoading}>
-        <div class="stat"><span class="k">调用总数</span><span class="v" data-total-count>${this.summary ? count(this.summary.totalCount) : '—'}</span></div>
-        <div class="stat"><span class="k">成功调用</span><span class="v ok-text" data-success-count>${this.summary ? count(this.summary.successCount) : '—'}</span></div>
-        <div class="stat"><span class="k">失败调用</span><span class="v error-value" data-failure-count>${this.summary ? count(this.summary.failureCount) : '—'}</span></div>
-        <div class="stat"><span class="k">平均耗时</span><span class="v" data-average-duration>${this.summary ? duration(this.summary.averageDurationMs) : '—'}</span></div>
-      </div>
+      <dl class="usage-summary" aria-label="调用汇总" aria-busy=${this.usageLoading}>
+        <div><dt>调用总数</dt><dd data-total-count>${this.summary ? count(this.summary.totalCount) : '—'}</dd></div>
+        <div><dt>成功</dt><dd class="ok-text" data-success-count>${this.summary ? count(this.summary.successCount) : '—'}</dd></div>
+        <div><dt>失败</dt><dd class="error-value" data-failure-count>${this.summary ? count(this.summary.failureCount) : '—'}</dd></div>
+        <div><dt>平均耗时</dt><dd data-average-duration>${this.summary ? duration(this.summary.averageDurationMs) : '—'}</dd></div>
+      </dl>
       <section class="panel usage-filter-panel"><form class="stack" id="usage-filters" novalidate @submit=${this.submitUsageFilters}>
         <div class="filter-grid">
           <div class="field keyword-field"><label for="usageKeyword">关键词</label><input id="usageKeyword" maxlength="200" placeholder="接口路径 / IP / 请求 ID / 订单号" .value=${filters.keyword}
@@ -503,21 +514,26 @@ class SpNotificationsPage extends LitElement {
 
   private renderCallbacks() {
     return html`<section class="usage-content" id="callbacks-panel" role="tabpanel" aria-labelledby="callbacks-tab">
+      <div class="callback-shortcuts" role="group" aria-label="回调状态快捷筛选">
+        <button type="button" aria-pressed=${this.appliedStatus === '2'} @click=${() => this.selectCallbackStatus('2')}>失败重试</button>
+        <button type="button" aria-pressed=${this.appliedStatus === '3'} @click=${() => this.selectCallbackStatus('3')}>重试已用完</button>
+        <button type="button" aria-pressed=${this.appliedStatus === ''} @click=${() => this.selectCallbackStatus('')}>全部回调</button>
+      </div>
       <section class="panel"><form class="row" id="filters" novalidate @submit=${this.submitCallbackFilters}>
         <div class="field grow"><label for="orderNo">订单号</label><input id="orderNo" placeholder="输入完整订单号" .value=${this.selectedOrderNo}
           @input=${(event: Event) => { this.selectedOrderNo = (event.currentTarget as HTMLInputElement).value; }}></div>
         <div class="field sm"><label for="status">投递状态</label><sp-select id="status" label="投递状态" .value=${this.selectedStatus}
-          .options=${[{ value: '', label: '全部' }, { value: '0', label: '待发送' }, { value: '1', label: '成功' }, { value: '2', label: '失败重试中' }, { value: '3', label: '重试耗尽' }]}
+          .options=${[{ value: '', label: '全部' }, { value: '0', label: '待发送' }, { value: '1', label: '成功' }, { value: '2', label: '失败重试中' }, { value: '3', label: '重试已用完' }]}
           @change=${(event: Event) => { this.selectedStatus = (event.currentTarget as SpSelect).value; }}></sp-select></div>
         <button class="primary" type="submit">查询</button><button type="button" id="refresh" @click=${() => void this.load(this.page)}>刷新</button>
         <button type="button" @click=${this.clearFilters}>清除筛选</button>
-      </form>${this.appliedOrderNo ? html`<p class="filter-note">正在查看订单 ${this.appliedOrderNo} 的回调投递</p>` : nothing}</section>
+      </form>${this.appliedOrderNo ? html`<p class="filter-note">订单 ${this.appliedOrderNo}</p>` : nothing}</section>
       <section class="panel" aria-busy=${this.loading}>
-        <div class="panel-head"><h2>回调投递记录</h2><span class="small muted">${count(this.total)} 条</span></div>
-        <div class="table-scroll"><table><thead><tr><th>订单号</th><th>回调地址</th><th>状态</th><th class="num">重试</th><th>最近错误</th><th>最近尝试</th><th>创建</th><th></th></tr></thead>
+        <div class="panel-head"><h2>投递记录</h2><span class="small muted">${count(this.total)} 条</span></div>
+        <div class="table-scroll"><table class="callback-table"><thead><tr><th>订单号</th><th>回调地址</th><th>状态</th><th class="num">重试</th><th>最近错误</th><th>最近尝试</th><th>创建</th><th>操作</th></tr></thead>
           <tbody id="rows">${repeat(this.items, (notification) => notification.id, (notification) => this.notificationRow(notification))}</tbody></table></div>
         ${this.errorMessage ? html`<p class="err-text small" role="alert">${this.errorMessage}</p>` : nothing}
-        ${!this.items.length ? html`<div class="empty" id="empty" role="status">${this.loading ? '正在加载回调投递…' : this.errorMessage ? '回调投递加载失败' : '暂无符合条件的回调投递记录'}</div>` : nothing}
+        ${!this.items.length ? html`<div class="empty" id="empty" role="status">${this.loading ? '加载中…' : this.errorMessage ? '回调加载失败' : '没有符合条件的回调'}</div>` : nothing}
         <sp-pager .page=${this.page} .pageSize=${this.pageSize} .total=${this.total} .busy=${this.loading} @page-change=${this.changePage}></sp-pager>
       </section>
     </section>`;
@@ -563,7 +579,7 @@ class SpNotificationsPage extends LitElement {
     const detail = this.callbackDetail;
     const busy = this.busy.has(selected.id);
     const [label, kind] = STATUS[detail?.status ?? selected.status] ?? ['未知状态', ''];
-    return html`<div class="usage-dialog-header"><div class="cell-stack"><h3 id="callback-detail-title">回调投递详情</h3><span class="mono">回调 #${selected.id}${selected.orderNo ? ` · ${selected.orderNo}` : ''}</span></div>
+    return html`<div class="usage-dialog-header"><div class="cell-stack"><h3 id="callback-detail-title">回调详情</h3><span class="mono">回调 #${selected.id}${selected.orderNo ? ` · ${selected.orderNo}` : ''}</span></div>
       <button type="button" data-close-detail aria-label="关闭回调详情" @click=${this.closeDetail}>关闭</button></div>
       ${this.callbackLoading ? html`<p class="empty" role="status">正在加载投递详情…</p>` : nothing}
       ${this.callbackError ? html`<div class="usage-error" role="alert"><p>详情加载失败：${this.callbackError}</p><button type="button" @click=${() => void this.loadCallbackDetail(selected.id)}>重试</button></div>` : nothing}
@@ -602,7 +618,7 @@ class SpNotificationsPage extends LitElement {
   protected override render() {
     if (!this.authorized) return nothing;
     return html`<main class="wrap">
-      <div class="page-head"><h1>使用日志</h1><p>查看 API 调用结果与来源，跟踪支付回调的投递情况。</p></div>
+      <div class="page-head"><h1>使用日志</h1></div>
       <div class="usage-tabs" role="tablist" aria-label="日志类型" @keydown=${this.tabKey}>
         <button type="button" role="tab" id="api-tab" aria-controls="api-panel" aria-selected=${this.tab === 'api'} tabindex=${this.tab === 'api' ? 0 : -1} @click=${() => this.switchTab('api')}>API调用</button>
         <button type="button" role="tab" id="callbacks-tab" aria-controls="callbacks-panel" aria-selected=${this.tab === 'callbacks'} tabindex=${this.tab === 'callbacks' ? 0 : -1} @click=${() => this.switchTab('callbacks')}>回调投递</button>

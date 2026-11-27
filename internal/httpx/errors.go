@@ -16,8 +16,7 @@ var errorLogger = logger.New("ExceptionFilter")
 // Handler 返回 error 即进入统一错误信封。
 type Handler func(w http.ResponseWriter, r *http.Request) error
 
-// H 把 Handler 适配成 http.HandlerFunc，顺带兜住 panic ——
-// 未捕获的 panic 和抛错走同一套信封，不把调用栈吐给客户端。
+// H 统一处理业务错误和 panic，不向客户端返回调用栈。
 func H(h Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
@@ -46,15 +45,15 @@ func panicText(v any) string {
 	}
 }
 
-// writeError 全局错误处理。
-//
-// 日志里留真实错误（含 500 的原始 message），但响应里 500 只回笼统文案。
+// writeError 保留业务状态和消息，隐藏非业务错误的内部细节。
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	status := http.StatusInternalServerError
 	message := "Internal server error"
+	code := ""
 	if he := httperr.As(err); he != nil {
 		status = he.Status
 		message = he.Message
+		code = he.Code
 	}
 
 	stack := ""
@@ -65,14 +64,13 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		"Http Status: "+strconv.Itoa(status)+" Error Message: "+strconv.Quote(err.Error()),
 		stack,
 	)
-	writeErrorBody(w, r, status, message)
+	writeErrorBody(w, r, status, message, code)
 }
 
-// writeErrorBody 统一错误信封的 JSON 形状。
-// message 和 msg 都给 —— 前端 pickMessage 两个字段都看。
-func writeErrorBody(w http.ResponseWriter, r *http.Request, status int, message string) {
+// writeErrorBody 输出统一错误响应，保留 message、msg 兼容字段。
+func writeErrorBody(w http.ResponseWriter, r *http.Request, status int, message string, codes ...string) {
 	bindUsageError(r.Context(), status, message)
-	writeJSON(w, status, map[string]any{
+	body := map[string]any{
 		"statusCode":    status,
 		"code":          status,
 		"timestamp":     time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
@@ -80,7 +78,11 @@ func writeErrorBody(w http.ResponseWriter, r *http.Request, status int, message 
 		"message":       message,
 		"msg":           message,
 		"correlationId": CorrelationID(r.Context()),
-	})
+	}
+	if len(codes) > 0 && codes[0] != "" {
+		body["errorCode"] = codes[0]
+	}
+	writeJSON(w, status, body)
 }
 
 // WriteNotFound 404：统一成同一套信封。

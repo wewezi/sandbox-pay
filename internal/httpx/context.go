@@ -21,7 +21,7 @@ const (
 
 // JwtUser JWT 里取出来的用户信息，/auth/session 直接回给前端。
 type JwtUser struct {
-	// UserID 原样来自 JWT 的 sub（json.Number，回出去是个数字而不是 "1"）。
+	// UserID 保留 JWT sub 的数字类型。
 	UserID   any    `json:"userId"`
 	Username string `json:"username,omitempty"`
 	Role     string `json:"role,omitempty"`
@@ -53,7 +53,7 @@ func User(ctx context.Context) *JwtUser {
 	return u
 }
 
-// WithGroup RequireApiKey 校验通过后写入：Key 所属的分组。
+// WithGroup 写入通过鉴权的令牌所属项目。
 func WithGroup(ctx context.Context, g *db.Group) context.Context {
 	return context.WithValue(ctx, keyGroup, g)
 }
@@ -64,7 +64,7 @@ func Group(ctx context.Context) *db.Group {
 	return g
 }
 
-// WithAPIKey RequireApiKey 校验通过后写入：本次请求用的那把 Key。
+// WithAPIKey 写入通过鉴权的令牌。
 func WithAPIKey(ctx context.Context, k *db.APIKey) context.Context {
 	return context.WithValue(ctx, keyKey, k)
 }

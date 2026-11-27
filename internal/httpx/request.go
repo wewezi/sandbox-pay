@@ -20,8 +20,7 @@ type proxyInfo struct {
 	base string
 }
 
-// ProxyHeaders only trusts headers supplied by an explicitly trusted peer.
-// Invalid configuration and malformed address chains fail closed.
+// ProxyHeaders 仅采信可信代理发送的转发头；配置或地址链无效时忽略转发信息。
 func ProxyHeaders(cfg config.Config) func(http.Handler) http.Handler {
 	prefixes, _ := config.TrustedProxyCIDRs(cfg)
 	trusted := func(addr netip.Addr) bool {
@@ -72,7 +71,7 @@ func ProxyHeaders(cfg config.Config) func(http.Handler) http.Handler {
 	}
 }
 
-// ClientIP uses the connection address unless ProxyHeaders validated a chain.
+// ClientIP 优先使用已验证的代理地址链，否则读取连接地址。
 func ClientIP(r *http.Request) string {
 	if info, ok := r.Context().Value(proxyInfoKey{}).(proxyInfo); ok {
 		return info.ip
@@ -83,7 +82,7 @@ func ClientIP(r *http.Request) string {
 	return "unknown"
 }
 
-// BaseURL uses validated forwarding metadata only when ProxyHeaders trusts it.
+// BaseURL 仅使用可信代理提供的转发元数据。
 func BaseURL(r *http.Request) string {
 	if info, ok := r.Context().Value(proxyInfoKey{}).(proxyInfo); ok {
 		return info.base
@@ -146,8 +145,7 @@ func validHost(raw string) bool {
 	return true
 }
 
-// JSONBody 解析 JSON body，非 JSON 或空 body 一律当空对象（校验层再报字段缺失）。
-// 数字按 float64 解 —— 和 JS 的 JSON.parse 一个语义，校验层两种都认。
+// JSONBody 解析 JSON 对象；无效或空正文返回空对象，由字段校验报告缺失值。
 func JSONBody(r *http.Request) map[string]any {
 	body := map[string]any{}
 	dec := json.NewDecoder(r.Body)

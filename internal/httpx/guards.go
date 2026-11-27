@@ -10,11 +10,10 @@ import (
 	"sandbox-pay/internal/jwt"
 )
 
-// ACCESSCOOKIE 会话 cookie 名。前端不读它（HttpOnly），只有服务端认。
+// AccessCookie 是 HttpOnly 会话 Cookie 的名称。
 const AccessCookie = "sandbox_pay_access_token"
 
-// bearerToken keeps the credential opaque while accepting case-insensitive
-// authentication schemes, as required by HTTP.
+// bearerToken 保留凭证原值，忽略 Bearer 方案名称的大小写。
 func bearerToken(auth string) string {
 	parts := strings.Fields(auth)
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
@@ -23,7 +22,7 @@ func bearerToken(auth string) string {
 	return parts[1]
 }
 
-// APIKeyLookupRepo RequireApiKey 用到的 repo 方法。
+// APIKeyLookupRepo 提供令牌校验及使用时间更新。
 type APIKeyLookupRepo interface {
 	FindActiveByKey(key string) (*db.ActiveKeyHit, error)
 	Touch(id int64) error
@@ -44,9 +43,10 @@ func userFromPayload(payload map[string]any) *JwtUser {
 	return u
 }
 
-// RequireAuth JWT 会话校验。token 从 Authorization: Bearer 或 HttpOnly cookie 里取，两者都认。
+// SessionValidator 校验 JWT 对应的用户会话。
 type SessionValidator func(map[string]any) (*JwtUser, error)
 
+// RequestToken 优先读取 Bearer 凭证，再读取会话 Cookie。
 func RequestToken(r *http.Request) string {
 	token := bearerToken(r.Header.Get("Authorization"))
 	if token == "" {
@@ -57,6 +57,7 @@ func RequestToken(r *http.Request) string {
 	return token
 }
 
+// RequireAuth 校验 JWT 并执行用户会话检查。
 func RequireAuth(cfg config.Config, validators ...SessionValidator) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -107,14 +108,8 @@ func RequireSandbox(cfg config.Config) func(http.Handler) http.Handler {
 	}
 }
 
-// RequireAPIKey 接入方 API Key 校验：Authorization: Bearer <key>。
-//
-// 入站不验签 —— 一个 Key 直接调，curl / Postman / 任意语言都不用先写签名逻辑。
-// 安全性靠 HTTPS 保证传输，和 Stripe / OpenAI 那类 API 一个路子。
-//
-// 一个分组可以有多把 Key，查出来的那把连同分组一起挂到 context 上：
-// 分组用来做数据隔离（订单归属、查单过滤），Key 记录调用归属。
-// 回调签名由分组独立的 WebhookSecret 负责，和入站凭证分开。
+// RequireAPIKey 校验 Bearer 令牌及所属项目的启用状态。
+// 项目限制数据访问范围，回调使用独立 WebhookSecret；令牌通过 HTTPS 传输。
 func RequireAPIKey(repo APIKeyLookupRepo) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

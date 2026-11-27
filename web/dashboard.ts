@@ -1,4 +1,4 @@
-import { LitElement, html, svg, nothing, type TemplateResult } from 'lit';
+import { LitElement, html, svg, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { api, yuan, percent, count, qs, isAbort, requireAuth, dateTime, RequestController, STATUS_LABEL } from './app';
 import type { AdminDashboard, DashboardChannel, DashboardSummary, DashboardTrend } from './api-types';
@@ -122,9 +122,9 @@ class SpDashboardPage extends LitElement {
     });
   }
 
-  private statCard(label: string, value: string, hint: string, comparison: Comparison, icon: TemplateResult) {
+  private statCard(label: string, value: string, hint: string, comparison: Comparison) {
     return html`<article class="stat">
-      <div class="k"><span>${label}</span><svg class="stat-icon" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></div>
+      <div class="k">${label}</div>
       <div class="v">${value}</div>
       <div class="hint">${hint}</div>
       <div class=${`comparison ${comparison.kind}`}>${comparison.label}</div>
@@ -137,20 +137,20 @@ class SpDashboardPage extends LitElement {
     const average = this.averageOrder(current);
     return html`<div class="stats dashboard-stats" aria-label="期间统计">
       ${this.statCard('成交金额', yuan(current.amount), `成交 ${count(current.successCount)} 笔`,
-        this.comparison(current.amount, previous.amount), svg`<path d="M12 3v18M16 7H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H7"/>`)}
+        this.comparison(current.amount, previous.amount))}
       ${this.statCard('订单数', count(current.totalCount), `已支付 ${count(current.successCount)} 笔`,
-        this.comparison(current.totalCount, previous.totalCount), svg`<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>`)}
+        this.comparison(current.totalCount, previous.totalCount))}
       ${this.statCard('支付成功率', current.successRate === null ? '—' : percent(current.successRate),
-        current.totalCount ? '成功订单 / 全部订单' : '本期暂无订单', this.rateComparison(current.successRate, previous.successRate),
-        svg`<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>`)}
-      ${this.statCard('平均客单价', average === null ? '—' : yuan(average),
-        average === null ? '本期暂无成交' : `成交 ${count(current.successCount)} 笔的均值`,
-        this.averageComparison(average, this.averageOrder(previous)),
-        svg`<path d="M3 12V5a2 2 0 0 1 2-2h7l9 9-9 9-9-9Z"/><circle cx="7.5" cy="7.5" r="1.5"/>`)}
-      ${this.statCard('累计退款', yuan(current.refundedAmount), '本期订单已确认的退款金额',
-        this.comparison(current.refundedAmount, previous.refundedAmount, false), svg`<path d="M4 9h10a6 6 0 0 1 0 12M4 9l4-4M4 9l4 4"/>`)}
-      ${this.statCard('手续费', yuan(current.fee), '本期订单的手续费合计',
-        this.comparison(current.fee, previous.fee), svg`<path d="M5 19 19 5"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/>`)}
+        current.totalCount ? `${count(current.successCount)} / ${count(current.totalCount)} 笔` : '本期无订单',
+        this.rateComparison(current.successRate, previous.successRate))}
+      ${this.statCard('已退金额', yuan(current.refundedAmount), '本期订单累计已退',
+        this.comparison(current.refundedAmount, previous.refundedAmount, false))}
+    </div>
+    <div class="secondary-metrics" aria-label="其他期间统计">
+      <span>平均客单价 <strong>${average === null ? '—' : yuan(average)}</strong>
+        ${average === null ? nothing : html`<span class="metric-comparison">${this.averageComparison(average, this.averageOrder(previous)).label}</span>`}</span>
+      <span>手续费 <strong>${yuan(current.fee)}</strong>
+        <span class="metric-comparison">${this.comparison(current.fee, previous.fee).label}</span></span>
     </div>`;
   }
 
@@ -168,7 +168,7 @@ class SpDashboardPage extends LitElement {
     const axisValue = (value: number) => this.metric === 'amount' ? yuan(value) : count(Math.round(value));
     return html`<section class="panel trend-panel" aria-labelledby="trend-title">
       <div class="panel-head trend-head">
-        <div class="panel-title"><h2 id="trend-title">交易趋势</h2><p>查看每天的成交和订单变化</p></div>
+        <div class="panel-title"><h2 id="trend-title">每日交易</h2></div>
         <div class="segmented" role="group" aria-label="趋势指标">
           <button aria-pressed=${this.metric === 'amount' ? 'true' : 'false'} @click=${() => { this.metric = 'amount'; }}>成交金额</button>
           <button aria-pressed=${this.metric === 'totalCount' ? 'true' : 'false'} @click=${() => { this.metric = 'totalCount'; }}>订单数</button>
@@ -204,28 +204,28 @@ class SpDashboardPage extends LitElement {
           <div class="x-axis" aria-hidden="true"><span>${shortDate(dashboard.dateFrom)}</span><span>${days.length ? shortDate(days[Math.floor((days.length - 1) / 2)].date) : ''}</span><span>${shortDate(dashboard.dateTo)}</span></div>
         </div>
       </div>
-      <p class="chart-footnote">${dashboard.summary.totalCount === 0 ? '本期暂无订单，创建测试订单后即可查看趋势。' : '悬停、点击或使用 Tab 键查看每日数据。'}</p>
+      ${dashboard.summary.totalCount === 0 ? html`<p class="chart-footnote">本期无订单，<a href="/sandbox">创建测试订单</a>。</p>` : nothing}
     </section>`;
-  }
-
-  private task(label: string, detail: string, value: number, href: string, kind = 'attention') {
-    return html`<a class=${`task ${value > 0 ? kind : ''}`} href=${href}>
-      <span class="task-info"><span class="task-label">${label}</span><span class="task-detail">${detail}</span></span>
-      <span class="task-value"><strong>${count(value)}</strong><span aria-hidden="true">›</span></span>
-    </a>`;
   }
 
   private tasks(dashboard: AdminDashboard) {
     const tasks = dashboard.tasks;
     const attention = tasks.refundingOrders + tasks.failedNotifications + tasks.exhaustedNotifications;
-    return html`<section class="panel task-panel" aria-labelledby="tasks-title">
-      <div class="panel-head"><div class="panel-title"><h2 id="tasks-title">待处理事项</h2><p>全部历史订单与通知</p></div>
-        <span class=${`badge ${attention ? 'warn' : 'ok'}`}>${attention ? '需要关注' : '暂无异常'}</span></div>
-      ${this.task('待支付订单', '查看未完成的支付', tasks.pendingOrders, '/orders?status=0')}
-      ${this.task('退款处理中', '继续查询上游退款结果', tasks.refundingOrders, '/orders?status=3')}
-      ${this.task('通知等待发送', '查看回调投递', tasks.pendingNotifications, '/notifications?tab=callbacks&status=0', '')}
-      ${this.task('通知发送失败', '查看错误与重试记录', tasks.failedNotifications, '/notifications?tab=callbacks&status=2', 'alert')}
-      ${this.task('通知重试耗尽', '检查回调地址后重新投递', tasks.exhaustedNotifications, '/notifications?tab=callbacks&status=3', 'alert')}
+    const checks = [
+      { key: 'refunds', label: '待核对退款', value: tasks.refundingOrders, unit: '笔', action: '核对退款', href: '/orders?status=3', kind: 'attention' },
+      { key: 'failed-callbacks', label: '回调失败', value: tasks.failedNotifications, unit: '条', action: '检查回调', href: '/notifications?tab=callbacks&status=2', kind: 'alert' },
+      { key: 'exhausted-callbacks', label: '重试已用完', value: tasks.exhaustedNotifications, unit: '条', action: '检查后重发', href: '/notifications?tab=callbacks&status=3', kind: 'alert' },
+    ];
+    return html`<section class=${`panel task-panel ${attention ? 'needs-attention' : ''}`} aria-labelledby="tasks-title">
+      <div class="panel-head"><div class="task-heading"><h2 id="tasks-title">待核对</h2><span class="task-scope">全部记录</span></div>
+        <span class=${`badge ${attention ? 'warn' : ''}`}>${attention ? `${count(attention)} 项` : '无待核对记录'}</span></div>
+      <div class="checks">${checks.map(check => html`<a class=${`check ${check.value ? check.kind : 'quiet'}`} href=${check.href} data-check=${check.key}>
+        <span class="check-label">${check.label}</span>
+        <span class="check-count"><strong>${count(check.value)}</strong><span>${check.unit}</span></span>
+        <span class="check-action">${check.action} <span aria-hidden="true">→</span></span>
+      </a>`)}</div>
+      <div class="task-secondary"><a href="/orders?status=0">待支付 ${count(tasks.pendingOrders)} 笔</a>
+        <a href="/notifications?tab=callbacks&status=0">待发回调 ${count(tasks.pendingNotifications)} 条</a></div>
     </section>`;
   }
 
@@ -247,7 +247,7 @@ class SpDashboardPage extends LitElement {
 
   private channels(dashboard: AdminDashboard) {
     return html`<section class="panel channel-panel" aria-labelledby="channels-title">
-      <div class="panel-head"><div class="panel-title"><h2 id="channels-title">渠道表现</h2><p>所选期间各支付渠道的成交情况</p></div>
+      <div class="panel-head"><div class="panel-title"><h2 id="channels-title">支付渠道</h2></div>
         <a class="small" href=${this.ordersLink()}>查看订单 →</a></div>
       <div class="table-scroll"><table><thead><tr><th>渠道</th><th class="num">订单数</th><th class="num">成交金额</th>
         <th class="num">成功率</th><th class="num">已退金额</th><th class="num">订单占比</th></tr></thead>
@@ -259,10 +259,10 @@ class SpDashboardPage extends LitElement {
 
   private connections(dashboard: AdminDashboard) {
     return html`<section class="panel connection-panel" aria-labelledby="connections-title">
-      <div class="panel-head"><div class="panel-title"><h2 id="connections-title">接入概况</h2><p>当前可用的接入凭证</p></div><a class="small" href="/groups">管理 →</a></div>
+      <div class="panel-head"><div class="panel-title"><h2 id="connections-title">接入</h2></div><a class="small" href="/groups">管理 →</a></div>
       <a class="connection-card" href="/groups"><span>启用分组</span><strong>${count(dashboard.tasks.activeGroups)}</strong></a>
       <a class="connection-card" href="/groups"><span>有效 API Key</span><strong>${count(dashboard.tasks.activeKeys)}</strong></a>
-      <p class="connection-note">有效 Key 仅统计启用分组下的启用凭证。<br><a href="/sandbox">前往沙箱创建测试订单 →</a></p>
+      <p class="connection-note">仅统计已启用的分组和令牌。<br><a href="/sandbox">测试下单 →</a></p>
     </section>`;
   }
 
@@ -270,7 +270,7 @@ class SpDashboardPage extends LitElement {
     const orders = dashboard.recentOrders;
     return html`<section class="panel recent-panel" aria-labelledby="recent-title">
       <div class="panel-head"><div class="panel-title"><h2 id="recent-title">最近订单</h2>
-        <p>全部订单里最新的 ${orders.length} 笔，不受统计期间影响</p></div>
+        <p>最近 ${orders.length} 笔 · 不限统计期间</p></div>
         <a class="small" href="/orders">查看全部 →</a></div>
       <div class="table-scroll"><table>
         <thead><tr><th>订单号</th><th>商品</th><th>渠道</th><th class="num">金额</th><th>状态</th><th>创建时间</th></tr></thead>
@@ -297,25 +297,25 @@ class SpDashboardPage extends LitElement {
     return html`
       <main class="wrap wide" aria-busy=${this.loading ? 'true' : 'false'}>
         <div class="dashboard-head">
-          <div class="page-head"><h1>数据看板</h1><p>${dashboard ? `${dashboard.dateFrom} 至 ${dashboard.dateTo}` : '支付、退款与接入情况一览'}</p></div>
+          <div class="page-head"><h1>支付总览</h1>${dashboard ? html`<p>${dashboard.dateFrom} 至 ${dashboard.dateTo}</p>` : nothing}</div>
           <div class="head-actions"><div class="segmented" role="group" aria-label="统计期间">
             <button aria-pressed=${this.days === 7 ? 'true' : 'false'} @click=${() => this.changePeriod(7)}>近 7 天</button>
             <button aria-pressed=${this.days === 30 ? 'true' : 'false'} @click=${() => this.changePeriod(30)}>近 30 天</button>
           </div><button ?disabled=${this.loading} @click=${() => void this.load()}>${this.loading ? '刷新中…' : '刷新数据'}</button></div>
         </div>
         ${this.errorMessage ? html`<section class="panel dashboard-status" role="alert">
-          <div class="status-mark error" aria-hidden="true">!</div><h2>运营数据加载失败</h2><p class="status-copy">${this.errorMessage}</p>
+          <div class="status-mark error" aria-hidden="true">!</div><h2>数据加载失败</h2><p class="status-copy">${this.errorMessage}</p>
           <button class="primary" ?disabled=${this.loading} @click=${() => void this.load()}>重新加载</button>
           ${dashboard ? html`<p class="status-copy">下方保留 ${dateTime(dashboard.generatedAt)} 的统计结果。</p>` : nothing}
         </section>` : nothing}
-        ${dashboard ? html`${this.summaryCards(dashboard)}
-          <div class="primary-grid">${this.chart(dashboard)}${this.tasks(dashboard)}</div>
+        ${dashboard ? html`${this.tasks(dashboard)}${this.summaryCards(dashboard)}
+          ${this.chart(dashboard)}
           <div class="lower-grid">${this.channels(dashboard)}${this.connections(dashboard)}</div>
           ${this.recentOrders(dashboard)}
           <footer class="dashboard-footer"><span>按订单创建日期统计；成交包含已退款订单，退款为累计已退金额。</span>
             <span>更新于 <time datetime=${dashboard.generatedAt}>${dateTime(dashboard.generatedAt)}</time></span></footer>`
           : this.loading ? html`<section class="panel dashboard-status" role="status"><div class="status-mark loading" aria-hidden="true">↻</div>
-            <h2>正在加载运营数据</h2><p class="status-copy">汇总交易、渠道与待处理事项…</p></section>` : nothing}
+            <h2>正在加载…</h2></section>` : nothing}
       </main>`;
   }
 }

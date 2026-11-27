@@ -2,12 +2,7 @@ package db
 
 import "time"
 
-// 四张表的模型 + 状态常量。
-//
-// 状态用非类型化 const，用法和原版对象常量一致：db.StatusPaid、status int。
-//
-// 所有金额列都是整数分。元/分的换算只在 API 与网关边界上做，
-// 走 money 包的 ToYuan / YuanStringToCents。
+// 数据库金额使用整数最小单位，元与分的转换只在 API 和网关边界进行。
 
 // 订单状态（和库存储的整数一一对应）。
 const (
@@ -45,32 +40,29 @@ type User struct {
 	UpdatedAt      time.Time
 }
 
-// Group 分组。停用后它名下所有 Key 都调不通（守卫连表查 isActive）。
+// Group 项目分组；停用后其名下所有 API 令牌均不可用。
 type Group struct {
 	ID        int64
 	Name      string
 	IsActive  bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
-	// WebhookSecret signs callbacks independently of API authentication tokens.
+	// WebhookSecret 是独立于 API 令牌的回调签名密钥。
 	WebhookSecret string `json:"-"`
 }
 
-// APIKey 一把 API Key。一个分组可以有多把，用来轮换或区分环境。
-//
-// The database stores a one-way hash. Key is populated only by Insert's
-// issuance receipt and is empty on subsequent reads.
+// APIKey 保存令牌哈希；Key 明文仅在签发回执中返回。
 type APIKey struct {
 	ID      int64
 	GroupID int64
-	// Name 备注名，纯给人看的（"本地开发"、"CI"），不参与鉴权。
+	// Name 是展示备注，不参与鉴权。
 	Name      string
 	Key       string `json:"-"`
 	KeyHash   string `json:"-"`
 	KeyPrefix string
 	KeySuffix string
 	IsActive  bool
-	// LastUsedAt 守卫每次校验通过后刷新，用来判断哪把 Key 还在用。
+	// LastUsedAt 在令牌通过鉴权后更新。
 	LastUsedAt *time.Time
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
@@ -82,7 +74,7 @@ type ActiveKeyHit struct {
 	Group *Group
 }
 
-// PaymentOrder 支付订单。金额列全部是整数分。
+// PaymentOrder 支付订单，Amount、Fee 等本币金额使用人民币分。
 type PaymentOrder struct {
 	ID          string
 	OrderNo     string
@@ -116,19 +108,17 @@ type PaymentOrder struct {
 	ReturnURL    *string
 	NotifyURL    *string
 	GroupID      *int64
-	// ClientIP and ClientLocation capture the request source at order creation.
-	// ClientLocation is the JSON snapshot from the local IP database.
+	// ClientIP、ClientLocation 保存下单来源及离线 IP 归属地快照。
 	ClientIP       *string
 	ClientLocation *string
-	// SigningSecret is a private snapshot, never exposed in order DTOs.
-	// Legacy orders retain their API token for version 1 signatures; new orders
-	// snapshot the project's independent webhook secret for version 2.
+	// SigningSecret 是不对外返回的回调密钥快照。
+	// 版本 1 沿用旧 API 凭证，版本 2 使用项目独立回调密钥。
 	SigningSecret    *string `json:"-"`
 	SignatureVersion int
-	// APIKeyID records the authentication token used to create the order.
+	// APIKeyID 记录下单时使用的令牌。
 	APIKeyID *int64
 	UserID   int64
-	// APIKey is optional joined authentication metadata, without plaintext.
+	// APIKey 是可选的令牌元数据，不含明文凭证。
 	APIKey *APIKey
 }
 
@@ -162,15 +152,17 @@ type RefundOperation struct {
 	Reason    string
 	OrderNo   string
 	Amount    int64
-	TradeNo   *string
-	Status    string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// ProviderAmount、ProviderCurrency 在派发前保存，重试使用原金额。
+	// nil 表示无法核对上游金额的旧退款记录。
+	ProviderAmount   *int64
+	ProviderCurrency *string
+	TradeNo          *string
+	Status           string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
-// UsageLog records safe API metadata. Credential and project names are
-// snapshots so later renames or deletions cannot rewrite historical evidence.
-// No authentication credentials, headers or request/response bodies are stored.
+// UsageLog 保存调用元数据与名称快照，不记录凭证、请求头或请求响应正文。
 type UsageLog struct {
 	ID             int64
 	RequestID      string

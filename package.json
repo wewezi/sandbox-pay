@@ -5,10 +5,14 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "packageManager": "pnpm@12.18.0",
   "scripts": {
-    "dev": "vite",
+    "dev": "pnpm run build && concurrently --kill-others --names backend,frontend \"pnpm run dev:backend\" \"pnpm run dev:frontend\"",
+    "dev:backend": "go run .",
+    "dev:frontend": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && vite build",
+    "test:frontend": "node --test tests/frontend/flows.test.mjs tests/frontend/operations.test.mjs",
+    "build": "pnpm run typecheck && vite build",
     "preview": "vite preview"
   },
   "engines": {
@@ -16,6 +20,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.2",
+    "concurrently": "9.2.1",
     "typescript": "~6.0.3",
     "vite": "8.3.5"
   },

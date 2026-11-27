@@ -83,8 +83,7 @@ func (a *App) testPay() httpx.Handler {
 			client = strings.TrimRight(httpx.BaseURL(r), "/")
 		}
 		paymentURL := client + "/cashier?orderNo=" + order.OrderNo
-		// A test order only preselects its channel. The cashier remains the
-		// entry point; no provider transaction is created during this request.
+		// 测试下单仅预选渠道，上游付款由收银台发起。
 		if status == db.StatusPending {
 			out, err := a.c.NativePay.CreateOrder(order.OrderNo, httpx.BaseURL(r))
 			if err != nil {

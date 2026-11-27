@@ -96,7 +96,7 @@ func (a *App) registerGateway(r chi.Router) {
 	}))
 
 	r.Post("/refund", httpx.H(func(w http.ResponseWriter, r *http.Request) error {
-		body, err := validate.Check(httpx.JSONBody(r), refundSchema)
+		body, err := checkRefundInput(r)
 		if err != nil {
 			return err
 		}
@@ -114,9 +114,7 @@ func (a *App) registerGateway(r chi.Router) {
 			Actor:   "group:" + strconv.FormatInt(group.ID, 10),
 			IP:      clientIP(r),
 		})
-		// A failed refund may still concern this project's real order. Keep
-		// that association only after checking ownership; metadata lookup
-		// failures must not replace the original refund result.
+		// 校验归属后关联失败请求的订单，元数据错误不覆盖业务结果。
 		if order, lookupErr := a.c.Store.Orders.FindByOrderNoAndGroup(body.Str("orderNo"), group.ID); lookupErr == nil && order != nil {
 			httpx.BindUsageOrder(r.Context(), order.OrderNo)
 		}
@@ -167,8 +165,7 @@ func (a *App) createAndDispatch(
 			status = db.StatusExpired
 		}
 	}
-	// Retrying an idempotent payment after its terminal state must return the
-	// same local order and must never dispatch another request to the provider.
+	// 已终结订单的重试返回原订单，不再向上游派发。
 	if status != db.StatusPending {
 		client := strings.TrimRight(strings.TrimSpace(a.cfg.Get("CLIENT_URL")), "/")
 		if client == "" {
@@ -185,7 +182,6 @@ func (a *App) createAndDispatch(
 		case "native":
 			result, err = a.c.NativePay.CreateOrder(order.OrderNo, base)
 		default:
-			// validate 的 in 已经挡住了，留着兜底
 			return nil, httperr.BadRequestf("Unsupported payment method: %s", input.PayMethod)
 		}
 	}
@@ -330,14 +326,13 @@ func (a *App) registerNativePay(r chi.Router) {
 					out, err = a.c.NativePay.CreateOrder(orderNo, base)
 				}
 			} else if channel == "alipay" {
-				// Page pay signs a URL locally. Publish the channel only after
-				// generation succeeds and before returning that URL to a user.
+				// 支付 URL 生成成功后才切换本地渠道。
 				out, err = a.c.Alipay.CreatePagePay(orderNo, base)
 				if err == nil {
 					err = a.c.Payment.SwitchPaymentMethod(orderNo, channel)
 				}
 			} else {
-				// Missing configuration or OAuth must not hide a usable wallet.
+				// 切换前检查配置及 OAuth，失败时保留当前可用渠道。
 				err = a.c.PayPal.PrepareCreateOrder(orderNo)
 				if err == nil {
 					err = a.c.Payment.SwitchPaymentMethod(orderNo, channel)
@@ -440,7 +435,7 @@ func (a *App) registerPayPal(r chi.Router) {
 			return nil
 		}
 
-		if order.Status != db.StatusPending {
+		if order.Status != db.StatusPending && order.Status != db.StatusExpired {
 			log.Warn("PayPal callback for non-pending order " + orderNo +
 				" (status: " + strconv.Itoa(order.Status) + "), skipping capture")
 			status := "failed"
@@ -467,8 +462,7 @@ func (a *App) registerPayPal(r chi.Router) {
 	}))
 }
 
-// buildReturnURL preserves existing query parameters and fragments while
-// replacing callback parameters, including on repeated provider returns.
+// buildReturnURL 更新回调参数，保留原查询参数及锚点。
 func buildReturnURL(returnURL, orderNo, status string) string {
 	target, err := url.Parse(returnURL)
 	if err != nil {

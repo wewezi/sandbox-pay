@@ -1,7 +1,5 @@
 // 后台接口的 e2e：JWT 守卫、统计、订单列表、分组凭证、通知、沙箱重置。
-//
-// 对应原 TS src/routes/admin.e2e.spec.ts —— 同一个 harness 顺序跑，
-// 和 TS 的 before/after 共享一个临时库语义一致（用例顺序即文件内顺序）。
+// 用例共享临时数据库，按顺序执行。
 package routes
 
 import (

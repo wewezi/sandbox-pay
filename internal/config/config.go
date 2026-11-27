@@ -1,6 +1,4 @@
-// Package config 配置读取：.env 覆盖 Defaults，全项目只有这一处配置。
-//
-// 沙箱自用不需要运行时改配置，全部走 .env + Defaults 里的默认值。
+// Package config 读取环境配置及默认值。
 package config
 
 import (
@@ -10,7 +8,7 @@ import (
 	"strings"
 )
 
-// Defaults 与原 TS 版 CONFIG_DEFAULTS 一一对应。
+// Defaults 提供未配置时使用的默认值。
 var Defaults = map[string]string{
 	// 沙箱
 	"ENABLE_SANDBOX":               "true",
@@ -49,17 +47,17 @@ var Defaults = map[string]string{
 	"NATIVE_PAY_BANK_NAME":    "",
 }
 
-// Config 只要一个 Get。测试里传 Map(...) 就能当假配置用。
+// Config 是配置读取接口。
 type Config interface {
 	Get(key string) string
 }
 
-// EnvConfig 读 process.env 的默认实现。
+// EnvConfig 从进程环境变量读取配置。
 type EnvConfig struct{}
 
 func (EnvConfig) Get(key string) string { return os.Getenv(key) }
 
-// Map 读一张 key→value 的表（值都是字符串，和 .env 一致），测试用。
+// Map 从字符串映射读取配置，供测试使用。
 type Map map[string]string
 
 func (m Map) Get(key string) string { return m[key] }
@@ -113,8 +111,7 @@ func Rate(c Config, prefix, method string) float64 {
 	return Number(c, key)
 }
 
-// LoadEnv 加载 .env。文件不存在时静默跳过（环境变量可能已经在 shell 里设好了）。
-// 已经存在的环境变量不覆盖 —— 部署时显式注入的值优先级更高。
+// LoadEnv 加载 .env；文件不存在时跳过，已有环境变量不被覆盖。
 func LoadEnv(path string) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -135,7 +132,7 @@ func LoadEnv(path string) {
 		}
 		key := strings.TrimSpace(line[:eq])
 		val := strings.TrimSpace(line[eq+1:])
-		// 去掉成对的引号（单双都认），行内注释不支持 —— .env.example 里没有这种写法
+		// 去除成对引号，不解析行内注释。
 		if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') ||
 			(val[0] == '\'' && val[len(val)-1] == '\'')) {
 			val = val[1 : len(val)-1]

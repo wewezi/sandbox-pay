@@ -1,8 +1,5 @@
-// Package httpclient 极简 HTTP 客户端。
-//
-// 只覆盖用得到的两种调用：拉汇率（GET JSON）和发回调通知（POST）。
-// 非 2xx 不报错，交给调用方按 status 判定 —— NotifyService 要区分
-// 「HTTP 4xx/5xx」和「连不上」两种失败。
+// Package httpclient 提供 JSON 请求与回调投递客户端。
+// HTTP 失败状态由调用方判断，网络错误单独返回。
 package httpclient
 
 import (
@@ -20,15 +17,14 @@ import (
 type Response struct {
 	Status int
 	Data   any
-	// BodySummary is bounded raw response text. Callers must redact it before storing.
+	// BodySummary 是有长度限制的响应摘要，持久化前需脱敏。
 	BodySummary string
 }
 
-// Client 用到的两个方法，测试里塞假的。
+// Client 定义 GET 和 POST 请求接口。
 type Client interface {
 	Get(url string, timeout time.Duration) (*Response, error)
-	// Post body 原样发送（[]byte/string 不再序列化）—— 回调签名是对
-	// enqueue 时那份 body 字符串算的，重新 marshal 会改掉字节导致验签失败。
+	// Post 原样发送 []byte/string，保持回调正文与签名一致。
 	Post(url string, body any, headers map[string]string, timeout time.Duration) (*Response, error)
 }
 
@@ -113,7 +109,7 @@ func (d *Default) Post(url string, body any, headers map[string]string, timeout 
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	// undefined 值的 header 直接不发，别兜底成空字符串 —— 下游会收到一个空签名头。
+	// 未设置的请求头不发送，避免输出空签名。
 	for k, v := range headers {
 		if v != "" {
 			req.Header.Set(k, v)

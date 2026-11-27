@@ -6,7 +6,18 @@ export const getToken = () => localStorage.getItem(tokenKey);
 export const setToken = (value: string) => localStorage.setItem(tokenKey, value);
 export const clearToken = () => localStorage.removeItem(tokenKey);
 type RequestOptions = { signal?: AbortSignal };
-type Envelope = { code?: unknown; data?: unknown; msg?: unknown; message?: unknown };
+type Envelope = { code?: unknown; data?: unknown; msg?: unknown; message?: unknown; errorCode?: unknown };
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status = 0, readonly errorCode?: string) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+function responseError(message: string, status: number, json: Envelope | null = null) {
+  return new ApiError(message, status, typeof json?.errorCode === 'string' ? json.errorCode : undefined);
+}
 
 function pickMessage(json: Envelope | null) {
   const message = json?.message ?? json?.msg;
@@ -29,18 +40,13 @@ async function request<T>(method: string, path: string, body?: unknown, options:
     });
   } catch (error) {
     if (isAbort(error)) throw error;
-    throw new Error('网络请求失败，检查服务是否在运行');
+    throw new ApiError('网络请求失败，检查服务是否在运行');
   }
   options.signal?.throwIfAborted();
   if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
-    throw new Error(import.meta.env.DEV
+    throw new ApiError(import.meta.env.DEV
       ? 'API 请求被重定向，请检查 VITE_API_TARGET 是否指向 Mintweft 的 Go 后端'
-      : '接口返回了意外跳转，请检查服务配置');
-  }
-  if (response.status === 401 && currentRoute()?.admin && token === getToken()) {
-    clearToken();
-    navigate('/login?redirect=' + encodeURIComponent(location.pathname + location.search + location.hash), { replace: true });
-    throw new Error('登录已过期');
+      : '接口返回了意外跳转，请检查服务配置', response.status);
   }
   let json: Envelope | null = null;
   try {
@@ -50,9 +56,14 @@ async function request<T>(method: string, path: string, body?: unknown, options:
     if (isAbort(error)) throw error;
   }
   options.signal?.throwIfAborted();
-  if (!response.ok) throw new Error(pickMessage(json) || `请求失败 (${response.status})`);
-  if (!json || !('code' in json)) throw new Error('服务响应格式错误');
-  if (json.code !== 200) throw new Error(pickMessage(json) || '请求失败');
+  if (response.status === 401 && currentRoute()?.admin && token === getToken()) {
+    clearToken();
+    navigate('/login?redirect=' + encodeURIComponent(location.pathname + location.search + location.hash), { replace: true });
+    throw responseError('登录已过期', response.status, json);
+  }
+  if (!response.ok) throw responseError(pickMessage(json) || `请求失败 (${response.status})`, response.status, json);
+  if (!json || !('code' in json)) throw responseError('服务响应格式错误', response.status);
+  if (json.code !== 200) throw responseError(pickMessage(json) || '请求失败', response.status, json);
   return json.data as T;
 }
 

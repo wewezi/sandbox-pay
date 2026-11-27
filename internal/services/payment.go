@@ -20,10 +20,8 @@ type NotifyEnqueuer interface {
 	PrepareNotification(notifyURL string, notification PaymentNotification, signingKey string) (db.InsertNotifyInput, error)
 }
 
-// OrderCaller 下单方。
-//
-// GroupID decides ownership; APIKeyID records the bearer credential used.
-// Callback signing uses a separate project secret saved on the order.
+// OrderCaller 按分组限定订单归属，APIKeyID 记录调用凭证。
+// 回调另用订单保存的项目密钥签名。
 type OrderCaller struct {
 	GroupID        int64
 	APIKeyID       *int64
@@ -82,11 +80,8 @@ type OrderGroupQueryResult struct {
 	ExpireAt                 string  `json:"expireAt"`
 }
 
-// PaymentService 订单状态机：建单、查单、以及三个 mark* 入账原语。
-//
-// 状态判定都在 Store.Do 的写事务里完成 —— SQLite 是单写者，写事务之间
-// 本来就串行，「读-判状态-写」天然原子，不需要行锁。
-// 通知记录与订单一起提交，网络投递由 NotifyService 在事务外执行。
+// PaymentService 在写事务中检查并更新订单状态，通知记录随订单提交。
+// 通知网络投递在事务外执行。
 type PaymentService struct {
 	store             *db.Store
 	notify            NotifyEnqueuer
@@ -106,10 +101,7 @@ func NewPaymentService(store *db.Store, notify NotifyEnqueuer, fees *FeeCalculat
 	}
 }
 
-// CreateOrder 建单。
-//
-// 幂等：只按 (groupID, externalOrderNo) 去重。同分组换把 Key 重下
-// 同一个 externalOrderNo 仍然是同一笔，不按 Key 分桶。
+// CreateOrder 按分组与商户订单号去重，轮换令牌不影响幂等性。
 func (s *PaymentService) CreateOrder(caller OrderCaller, dto CreateOrderInput) (*OrderResult, error) {
 	expireMinutes := 30
 	if dto.ExpireMinutes != nil {
@@ -231,8 +223,7 @@ func (s *PaymentService) QueryOrder(orderNo string) (*OrderQueryResult, error) {
 	}, nil
 }
 
-// SwitchPaymentMethod changes only a pending order's current selection. A
-// PayPal binding and its amount snapshot survive selection changes for retry.
+// SwitchPaymentMethod 仅切换待支付订单；保留 PayPal 绑定及金额快照供重试。
 func (s *PaymentService) SwitchPaymentMethod(orderNo, method string) error {
 	if method != "alipay" && method != "paypal" && method != "native" {
 		return httperr.BadRequest("无效支付渠道")
@@ -286,17 +277,13 @@ func (s *PaymentService) QueryByGroup(groupID int64, orderNo string) (*OrderGrou
 	}, nil
 }
 
-// MarkPaid 网关确认收款后入账。
-//
-// 调用方必须传上游真实回报的金额和币种：拿它和订单原值比对，
-// 挡掉伪造/篡改金额的回调。重复回调不改状态，也不重复入队。
+// MarkPaid 核对上游实际金额及币种后入账，重复回调不重复更新或入队。
 func (s *PaymentService) MarkPaid(orderNo string, thirdPartyTradeNo *string, paidAmountCents int64, paidCurrency string) (*db.PaymentOrder, error) {
 	return s.markPaid(orderNo, thirdPartyTradeNo, paidAmountCents, paidCurrency, "")
 }
 
-// MarkPaidForChannel records the first verified payment's actual source in
-// the same transaction as settlement and fee calculation. The payer may have
-// changed the pending selection after an earlier provider link was issued.
+// MarkPaidForChannel 在入账事务中记录实际渠道并计算费用。
+// 已核验的外部付款可补记过期订单，自有通道过期后不能确认收款。
 func (s *PaymentService) MarkPaidForChannel(channel, orderNo string, thirdPartyTradeNo *string, paidAmountCents int64, paidCurrency string) (*db.PaymentOrder, error) {
 	if channel != "native" && channel != "alipay" && channel != "paypal" {
 		return nil, httperr.BadRequest("无效支付来源渠道")
@@ -318,10 +305,17 @@ func (s *PaymentService) markPaid(orderNo string, thirdPartyTradeNo *string, pai
 		if current == nil {
 			return httperr.NotFound("订单不存在")
 		}
-		if current.Status != db.StatusPending {
+		recoverExpired := current.Status == db.StatusExpired && (sourceChannel == "alipay" || sourceChannel == "paypal")
+		if current.Status != db.StatusPending && !recoverExpired {
 			s.log.Warn(fmt.Sprintf("Order %s already in status %d, skip", orderNo, current.Status))
 			order = current
 			return nil
+		}
+		if recoverExpired && strings.TrimSpace(strDeref(thirdPartyTradeNo, "")) == "" {
+			return httperr.Conflict("过期订单需要已验证的上游支付流水才能恢复")
+		}
+		if sourceChannel == "native" && !current.ExpireAt.After(time.Now()) {
+			return httperr.Conflict("订单已过期，请重新下单")
 		}
 
 		expectedCents := current.Amount
@@ -414,10 +408,8 @@ func (s *PaymentService) enqueueStateNotification(tx *db.TxScope, order *db.Paym
 	return tx.Notifies.Insert(in)
 }
 
-// MarkRefunded 全额或部分退款落地。调用方必须已经在上游执行完退款并拿到 refundTradeNo。
-//
-// 按 (orderNo, refundTradeNo) 幂等 —— 同一个 tradeNo 重放是 no-op。
-// groupIDForCheck 非 nil 时做分组隔离，不匹配一律报「订单不存在」，不泄漏他人订单。
+// MarkRefunded 记录已完成的上游退款，按订单与退款流水号去重。
+// groupIDForCheck 非空时校验归属，未授权订单统一视为不存在。
 func (s *PaymentService) MarkRefunded(orderNo string, refundedCents int64, refundTradeNo string, groupIDForCheck *int64) (*db.PaymentOrder, error) {
 	return s.completeRefund(orderNo, refundedCents, refundTradeNo, groupIDForCheck, "")
 }

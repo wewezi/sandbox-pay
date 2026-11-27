@@ -12,14 +12,8 @@ import (
 	"sandbox-pay/internal/httpx"
 )
 
-// Static serves the single app shell for known frontend routes and serves
-// actual files for assets. Unknown paths keep the API's JSON 404 envelope.
-//
-// no-cache 是「用前先回源验证」，不是「别存」。缺了这个头，浏览器只看到
-// 文件的 last-modified 就按启发式自己定过期（大致是距上次修改时间的 10%），
-// 几天没动的 css 能被缓存很久 —— 改完刷新根本看不到新的。
-//
-// 找不到文件时返回统一的 JSON 404，供前端读取错误信息。
+// Static 为已知页面提供应用入口、为资源提供实际文件；未知路径返回统一 404。
+// 使用 no-cache 使浏览器在复用资源前验证更新。
 func Static(fsys fs.FS) http.Handler {
 	fileServer := http.FileServer(http.FS(fsys))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -82,8 +76,6 @@ func serveAppShell(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
 		writeStatic404(w, r)
 		return
 	}
-	// ServeContent accepts the original request, including its query, headers,
-	// and context.
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(w, r, "index.html", info.ModTime(), bytes.NewReader(content))
 }

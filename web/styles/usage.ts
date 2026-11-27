@@ -5,9 +5,20 @@ export const usageStyles = css`
 .usage-tabs button { padding: 10px var(--s5); border: 0; border-radius: var(--r-sm) var(--r-sm) 0 0; background: none; color: var(--muted); }
 .usage-tabs button[aria-selected="true"] { color: var(--brand); background: var(--info-bg); box-shadow: inset 0 -2px var(--brand); }
 .usage-content { display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
-.usage-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.stat .ok-text { color: var(--ok); }
-.stat .error-value { color: var(--err); }
+.callback-shortcuts { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.callback-shortcuts button { background: transparent; }
+.callback-shortcuts button[aria-pressed="true"] { background: var(--warn-bg); color: var(--text); border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.priority-action { padding: 4px 10px; font-size: 12px; color: var(--text); background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.callback-table th:last-child, .callback-table td.acts { position: sticky; right: 0; min-width: 150px; white-space: nowrap; box-shadow: inset 1px 0 var(--line); }
+.callback-table th:last-child { z-index: 2; background: var(--panel-2); }
+.callback-table td.acts { z-index: 1; background: var(--panel); }
+.usage-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s3) var(--s6); margin: 0; }
+.usage-summary > div { display: flex; align-items: baseline; gap: var(--s3); padding-right: var(--s6); border-right: 1px solid var(--line); }
+.usage-summary > div:last-child { border-right: 0; padding-right: 0; }
+.usage-summary dt { font-size: 12px; color: var(--muted); }
+.usage-summary dd { margin: 0; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.usage-summary .ok-text { color: var(--ok); }
+.usage-summary .error-value { color: var(--err); }
 .usage-filter-panel { padding: var(--s4); }
 .filter-grid { display: grid; grid-template-columns: minmax(140px, 1.7fr) minmax(100px, 1fr) minmax(104px, 1fr) minmax(100px, .75fr) minmax(100px, .75fr) 134px 134px auto; align-items: end; gap: var(--s2); }
 .filter-grid sp-select, .filter-grid sp-date-picker { --control-padding-inline: var(--s2); }
@@ -70,9 +81,9 @@ dialog.usage-dialog[open] { gap: var(--s5); }
 }
 @media (max-width: 720px) {
   .usage-content { gap: var(--s4); }
-  .usage-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
-  .usage-stats .stat { padding: var(--s4); }
-  .usage-stats .v { font-size: 23px; }
+  .usage-summary { gap: var(--s2) var(--s4); }
+  .usage-summary > div { gap: var(--s2); padding-right: var(--s4); }
+  .usage-summary dd { font-size: 18px; }
   dialog.usage-dialog { --usage-dialog-padding: var(--s4); width: calc(100% - var(--s6)) !important; max-height: calc(100dvh - var(--s6)); }
   .usage-detail-fields { gap: var(--s4); }
 }

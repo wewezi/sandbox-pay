@@ -11,9 +11,7 @@ import (
 	"sandbox-pay/internal/signature"
 )
 
-// ---------------------------------------------------------------------------
-// 假 NotifyRepo —— 对应 TS createService 里的 fn() 桩
-// ---------------------------------------------------------------------------
+// 通知队列桩。
 
 type notifyUpdateCall struct {
 	id    int64
@@ -48,7 +46,7 @@ func (f *fakeNotifyRepo) patchOf(i int) map[string]any {
 	return f.updateCalls[i].patch
 }
 
-// mockNotifyQueue 对应 TS 的 createMockNotify(overrides)。
+// mockNotifyQueue 创建可按测试场景修改的通知。
 func mockNotifyQueue(mutate func(*db.NotifyQueue)) *db.NotifyQueue {
 	orderNo := "PAY123"
 	n := &db.NotifyQueue{

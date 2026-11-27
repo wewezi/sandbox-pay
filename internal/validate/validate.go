@@ -1,10 +1,4 @@
-// Package validate 手写校验器。
-//
-// 只做这个项目真正需要的四件事：必填、类型、范围、白名单。
-// 未声明的字段直接报错而不是静默丢掉。
-//
-// 错误信息统一是「字段 + 具体原因」（如 orderNo should not be empty），
-// 前端 web/app.ts 的 pickMessage 合并错误列表，供页面展示。
+// Package validate 校验字段类型、必填条件、范围及允许值，拒绝未声明字段。
 package validate
 
 import (
@@ -30,13 +24,9 @@ type Rule struct {
 // Schema 字段名 → 规则。
 type Schema map[string]Rule
 
-// 构造函数，省掉到处写 &float64。
 func f(v float64) *float64 { return &v }
 
-// Str 必填字符串。min/max 传 0 表示不限。
-//
-// 0 当「没有这道限制」处理，不是「长度必须为 0」——
-// 否则 `Str(0, 0)` 这种「必填但不管长度」的规则根本写不出来。
+// Str 校验必填字符串，min/max 为 0 时不限制该侧长度。
 func Str(min, max int) Rule {
 	r := Rule{Type: "string"}
 	if min > 0 {
@@ -135,7 +125,7 @@ func errf(format string, args ...any) error {
 	return httperr.BadRequest(fmt.Sprintf(format, args...))
 }
 
-// numStr 数字的错误文案，和原 TS 版 Number() 的字符串化一致（255 不带 .0）。
+// numStr 格式化错误消息中的数字。
 func numStr(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
 
 func checkString(key string, value any, rule Rule) (any, error) {
@@ -209,10 +199,7 @@ func checkURL(key string, value any) (any, error) {
 	return s, nil
 }
 
-// Check 按 schema 校验，返回只含声明字段的结果。
-//
-// 未声明的字段直接报错而不是静默丢弃 —— 对应原版 ValidationPipe 的
-// forbidNonWhitelisted，能第一时间发现拼错的字段名。
+// Check 按 schema 校验，拒绝未声明字段并返回校验结果。
 func Check(input any, schema Schema) (*Result, error) {
 	src, ok := input.(map[string]any)
 	if !ok || src == nil {

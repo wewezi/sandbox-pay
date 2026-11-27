@@ -72,8 +72,8 @@ var (
 // registerAuth 登录和会话管理；登录独立限制为每分钟 5 次。
 func (a *App) registerAuth(r chi.Router) {
 	r.Route("/auth", func(r chi.Router) {
-		r.With(httpx.RateLimit("login", 5, time.Minute)).Post("/login", httpx.H(a.login()))
-		r.Post("/logout", httpx.H(func(w http.ResponseWriter, r *http.Request) error {
+		r.With(httpx.RateLimit("login", 5, time.Minute), httpx.LimitRequestBody).Post("/login", httpx.H(a.login()))
+		r.With(httpx.LimitRequestBody).Post("/logout", httpx.H(func(w http.ResponseWriter, r *http.Request) error {
 			if err := a.c.Auth.RevokeToken(httpx.RequestToken(r)); err != nil {
 				return err
 			}
@@ -82,7 +82,7 @@ func (a *App) registerAuth(r chi.Router) {
 			return nil
 		}))
 		r.Group(func(r chi.Router) {
-			r.Use(a.authMiddleware())
+			r.Use(a.authMiddleware(), httpx.LimitRequestBody)
 			r.Get("/session", httpx.H(func(w http.ResponseWriter, r *http.Request) error {
 				user := httpx.User(r.Context())
 				defaultAllowed := user.Role == db.RoleSuperAdmin
@@ -105,10 +105,7 @@ func (a *App) registerAuth(r chi.Router) {
 	})
 }
 
-// login 登录：校验账号密码 → 签发 JWT → 同时回 cookie 和 body。
-//
-// 会话写成 HttpOnly cookie，浏览器自动带上；同时在 body 里回 token，
-// 方便走 Bearer 的调用方。
+// login 签发会话，通过 HttpOnly Cookie 与响应 token 支持浏览器和 Bearer 调用。
 func (a *App) login() httpx.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		body, err := validate.Check(httpx.JSONBody(r), loginSchema)
@@ -134,11 +131,7 @@ func (a *App) login() httpx.Handler {
 	}
 }
 
-// sessionCookie 会话 cookie 的属性，登录和登出必须写一致，否则 clear 不掉。
-//
-// maxAge <= 0 表示「删除」。这里必须折成 -1：Go 的 net/http 只在 MaxAge<0 时
-// 才写 "Max-Age=0"，传 0 的话整个 Max-Age 属性都不会输出 —— 结果是个空值的
-// session cookie 留在浏览器里，而不是被删掉。
+// sessionCookie 统一会话 Cookie 属性，非正 MaxAge 转为 -1 以执行删除。
 func sessionCookie(cfg config.Config, value string, maxAge int) *http.Cookie {
 	if maxAge <= 0 {
 		maxAge = -1

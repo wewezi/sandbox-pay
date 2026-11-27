@@ -1,7 +1,7 @@
 // 登录 / 会话 / 登出的 e2e。
 //
 // 覆盖 JWT 鉴权中间件、cookie 签发、Bearer 与 cookie 两种带 token 的方式。
-// login 路由硬编码 5 次/分钟/IP，每个用例换 IP（和 TS 版一样手写）才不会互相挤掉。
+// 登录每分钟限 5 次，各用例使用独立 IP。
 package routes
 
 import (

@@ -1,32 +1,14 @@
-/**
- * 后端接口返回的形状，供 TypeScript 页面使用。
- *
- * 这是一份**独立**的声明文件：不 import 后端的任何东西。
- *
- *   1. 后端是 Go，前端只检查 web/ 中的 TypeScript。
- *      引 Go 源码既引不来类型（tsc 不认 Go 的 struct tag），
- *      也会把外部文件拖进这个程序。契约只能在这儿手写一份 ——
- *      改了 Go 那边的 DTO 字段，这里要一起改，否则 tsc 不会报，
- *      只会在运行时渲染出 "undefined"。
- *
- *   2. 日期是 string，不是 Date。
- *      Go 那边存的是 time.Time，但序列化之后到前端手里是
- *      `2006-01-02T15:04:05.000Z` 这样的 ISO 字符串。直接标成 Date
- *      会让 tsc 以为能调 .getTime()，运行时才炸。
- *
- * 后台列表接口（订单 / 通知 / 统计）在 service 里已经把分转成元、
- * 状态转成展示名，形状和库里的行对不上，那些在下面单独写。
- *
- * 但**展示格式**不在后端做：金额符号、千分位、百分号、相对时间
- * 都是 locale 的事，接口只回数和 ISO 时间戳，前端用 Intl 渲染。
- */
+/** 接口响应类型。金额为元，日期为 ISO 字符串；与后端 DTO 同步维护。 */
 
-/** `GET /admin/groups` 的一项。对应后端 services.GroupWithKeys。 */
+/** 后台与网关退款回执。 */
 export type RefundResult = {
   orderNo: string;
   refundedAmount: number;
   refundTradeNo: string;
-  currency: string;
+  /** 人民币退款金额；实际外币退款另行返回。 */
+  currency: 'CNY';
+  foreignRefundedAmount?: number;
+  foreignCurrency?: string;
   status: 'completed' | 'pending';
   requestId: string;
 };
@@ -50,7 +32,7 @@ export type GroupKey = {
   keySuffix: string;
   key?: string;
   isActive: boolean;
-  /** 没用过的 Key 为 undefined（Go 那边是 omitempty） */
+  /** 未使用时不返回。 */
   lastUsedAt?: string;
   createdAt: string;
 };
@@ -72,14 +54,7 @@ export type LoginResult = {
   role: string;
 };
 
-/**
- * 下单 / 测试下单 / 切渠道的跳转信息。
- *
- * data **一律是链接**：native 和 PayPal 是 approve 页，支付宝是签名好的
- * GET URL。cashier.ts 收到链接后跳转 ——
- * 原来那段自提交 form HTML 已经没有了（CSP 不让跑内联 script），
- * type 保留 'form' 只是为了不改已有的两值字面量。
- */
+/** 支付跳转信息。data 为链接；form 类型保留兼容旧接口。 */
 export type GatewayPayResult = {
   type: 'url' | 'form';
   data: string;
@@ -101,12 +76,7 @@ export type AdminTestPayResult = GatewayPayResult & {
   apiKeyName?: string;
 };
 
-/**
- * `GET /admin/stats`。全是数，展示格式由前端的 Intl 决定。
- *
- * successRate 是 0..1 的比例；一笔订单都没有时为 null ——
- * 空账本上「0%」和「暂无数据」不是一个意思。
- */
+/** 订单统计；successRate 为 0–1 的比例，无订单时为 null。 */
 export type AdminStats = {
   /** 元 */
   amount: number;
@@ -115,10 +85,7 @@ export type AdminStats = {
   successRate: number | null;
 };
 
-/**
- * 后台订单列表的状态名。和库里的状态数字不是一套 ——
- * service 的 statusOf 把 Paid 叫 SUCCESS、Expired 并进 FAILED。
- */
+/** 列表状态名；已过期订单用 rawStatus=-1 单独显示。 */
 export type AdminTxStatus =
   | 'PENDING'
   | 'SUCCESS'
@@ -138,7 +105,7 @@ export type GeoIPLocation = {
 export type AdminTransaction = {
   id: string;
   orderNo: string;
-  /** ALIPAY / PAYPAL / NATIVE，前端有自己的文案表 */
+  /** ALIPAY / PAYPAL / NATIVE。 */
   channel: string;
   amount: number;
   refundedAmount: number;
@@ -164,7 +131,7 @@ export type AdminTransaction = {
   channelCost?: number;
   clientIp?: string;
   clientLocation?: GeoIPLocation;
-  /** ISO 字符串。相对时间由前端的 <sp-time> 算，后端不拼「17分钟前」。 */
+  /** ISO 时间字符串。 */
   createdAt: string;
   payAt?: string;
   updatedAt?: string;
@@ -313,7 +280,7 @@ export type CashierClosed = CashierBase & {
 
 export type CashierInfo = CashierPending | CashierPaid | CashierClosed;
 
-/** Dashboard aggregates use orders created in the selected calendar period. Amounts are yuan. */
+/** 按所选期间创建的订单统计，金额为元。 */
 export type DashboardSummary = {
   amount: number;
   successCount: number;
@@ -350,7 +317,7 @@ export type DashboardRecentOrder = {
   createdAt: string;
 };
 
-/** `GET /admin/dashboard`; tasks always describe the current global backlog. */
+/** 看板统计；待处理数量不受统计期间限制。 */
 export type AdminDashboard = {
   days: number;
   utcOffset: number;

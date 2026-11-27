@@ -17,8 +17,7 @@ import (
 	"sandbox-pay/internal/httpx"
 )
 
-// adminAccess runs after authentication and leaf routing, so resource checks
-// use the matched route and its parameters rather than interpreting the URL.
+// adminAccess 在鉴权与路由匹配后，按匹配结果检查资源权限。
 func (a *App) adminAccess() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return httpx.H(func(w http.ResponseWriter, r *http.Request) error {

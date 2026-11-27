@@ -56,7 +56,7 @@ func seedKey(t *testing.T, s *Store, groupID int64, key string) int64 {
 // 订单号/id 计数器，保证同库内不撞 UNIQUE。
 var orderSeq atomic.Int64
 
-// makeOrder 对应 TS 的 makeOrder(overrides)：先给默认值，调用方再改字段。
+// makeOrder 提供可覆盖字段的默认订单。
 func makeOrder() *PaymentOrder {
 	n := orderSeq.Add(1)
 	now := time.Now().UTC()

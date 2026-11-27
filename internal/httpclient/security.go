@@ -11,17 +11,15 @@ import (
 	"time"
 )
 
-// Options permits explicit local development and deterministic network tests.
-// Production callers should leave LookupIP and DialContext unset.
+// Options 配置内网访问及测试网络钩子；运行服务时不设置 LookupIP、DialContext。
 type Options struct {
 	AllowPrivateNetwork bool
 	LookupIP            func(context.Context, string) ([]net.IPAddr, error)
 	DialContext         func(context.Context, string, string) (net.Conn, error)
 }
 
-// NewWithOptions prevents requests to nonpublic networks, including every
-// redirect. DNS results are validated together and the connection uses an
-// already validated IP rather than resolving the name a second time.
+// NewWithOptions 检查目标与每次重定向的地址，默认禁止非公网访问。
+// 连接直接使用已验证 IP，避免 DNS 重绑定绕过检查。
 func NewWithOptions(options Options) *Default {
 	lookup := options.LookupIP
 	if lookup == nil {
@@ -59,7 +57,7 @@ func NewWithOptions(options Options) *Default {
 		return addresses, nil
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil // Environment proxies would bypass destination checks.
+	transport.Proxy = nil // 环境代理可能绕过目标地址检查。
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {
@@ -138,8 +136,7 @@ func publicAddress(addr netip.Addr) bool {
 	if !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() {
 		return false
 	}
-	// Current public IPv6 allocations are within 2000::/3. This also rejects
-	// IPv4-compatible and NAT64 addresses that can conceal private IPv4 targets.
+	// 仅接受公网 IPv6 分配范围，阻止兼容及 NAT64 地址隐藏内网 IPv4 目标。
 	if addr.Is6() && !netip.MustParsePrefix("2000::/3").Contains(addr) {
 		return false
 	}

@@ -48,7 +48,7 @@ class SpThemeToggle extends LitElement {
 customElements.define('sp-theme-toggle', SpThemeToggle);
 
 const navigation = [
-  ['/dashboard', '数据看板'], ['/groups', 'API令牌'],
+  ['/dashboard', '支付总览'], ['/groups', 'API令牌'],
   ['/orders', '订单'], ['/notifications', '使用日志'],
   ['/sandbox', '沙箱'],
   ['/developer', '开发接入'], ['/operations', '运行维护'], ['/team', '团队与账号'],

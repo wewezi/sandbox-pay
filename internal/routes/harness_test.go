@@ -1,8 +1,4 @@
-// e2e 共享装配：真路由 + 真临时 SQLite + 真 HTTP 请求（httptest 进程内打）。
-//
-// 对应原 TS 的 src/testing/test-app.ts：每个 harness 一个临时库文件，
-// 配置只认这里给的值（config.Map，不吃宿主机 .env），渠道凭证一律为空 ——
-// e2e 只走 native 通道和后台接口，绝不碰支付宝 / PayPal / 汇率上游。
+// 路由测试使用隔离的 SQLite 与配置，不读取 .env 或调用真实支付渠道。
 package routes
 
 import (
@@ -34,15 +30,13 @@ const (
 	testAdminPass = "test-pass-123"
 )
 
-// TestMain 测试会故意走失败分支（401/404/429/409），
-// WARN/ERROR 混进 go test 输出会让一次全绿的运行看起来像炸了。
+// TestMain 关闭预期错误分支的日志。
 func TestMain(m *testing.M) {
 	logger.SetSilent(true)
 	os.Exit(m.Run())
 }
 
-// ipSeq 全局 IP 计数器：每个（未显式指定 IP 的）请求一个独立客户端 IP，
-// httpx.DefaultLimiter 是包级单例，共享 IP 会让用例互相偷限流配额。
+// ipSeq 为请求分配独立 IP，隔离全局限流桶。
 var ipSeq atomic.Uint64
 
 // harness 一次 e2e 装配：临时库 + container + 真路由 handler。
@@ -76,7 +70,7 @@ func newHarness(t *testing.T, env map[string]string) *harness {
 		"CHANNEL_COST_NATIVE":    "0",
 		"DB_FILE":                filepath.Join(dir, "test.db"),
 		"LOG_SILENT":             "1",
-		// ALIPAY_* / PAYPAL_* / 汇率凭证刻意不配：e2e 不碰第三方。
+		// 测试不配置真实渠道或汇率凭证。
 	}
 	for k, v := range env {
 		values[k] = v
@@ -90,7 +84,7 @@ func newHarness(t *testing.T, env map[string]string) *harness {
 	t.Cleanup(func() { _ = store.Close() })
 
 	c := NewContainer(cfg, store)
-	// 种子分组 + 第一把 Key 按固定值（GROUP_API_KEY）建，网关用例才能拿已知 Key 调。
+	// 使用已知种子令牌验证网关鉴权。
 	if err := c.Groups.Init(); err != nil {
 		t.Fatalf("初始化分组失败: %v", err)
 	}
@@ -105,7 +99,7 @@ func newHarness(t *testing.T, env map[string]string) *harness {
 		t.Fatalf("configured seed token cannot authenticate: %v", err)
 	}
 
-	// 管理员账号：cost 4 —— 只要能过 compare 就行，默认 10 会让每个用例多花几百毫秒。
+	// 测试账号采用最低 bcrypt 成本。
 	hash, err := bcrypt.GenerateFromPassword([]byte(testAdminPass), bcrypt.MinCost)
 	if err != nil {
 		t.Fatalf("bcrypt 失败: %v", err)
@@ -113,7 +107,7 @@ func newHarness(t *testing.T, env map[string]string) *harness {
 	if err := store.Users.Insert(testAdmin, string(hash), db.RoleSuperAdmin); err != nil {
 		t.Fatalf("建管理员失败: %v", err)
 	}
-	// token 走生产代码签发（ValidateUser + IssueLocalToken），不手搓 JWT。
+	// 通过实际认证服务签发会话。
 	user, err := c.Auth.ValidateUser(testAdmin, testAdminPass)
 	if err != nil {
 		t.Fatalf("ValidateUser 失败: %v", err)
@@ -144,8 +138,7 @@ func newHarness(t *testing.T, env map[string]string) *harness {
 	return h
 }
 
-// testStatic 静态资源：真 web/dist 目录（app.css 用例要打真的 200 + no-cache），
-// 目录不在就退回统一信封 404 的桩 —— 这些测试打的是 API，不是静态文件。
+// testStatic 优先使用构建资源，缺失时返回统一 404。
 func testStatic() (http.Handler, bool) {
 	if fsys := DiskFS(filepath.Join("..", "..", "web", "dist")); fsys != nil {
 		return Static(fsys), true

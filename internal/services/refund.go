@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"math/bits"
 	"strconv"
 	"strings"
 	"time"
@@ -15,7 +16,10 @@ import (
 	"sandbox-pay/internal/money"
 )
 
-// Refunder 支付宝退款。返回上游退款单号，空串 = 失败（网关自己吞错误，不抛）。
+// RefundNotStartedCode 表示请求未占用退款操作，也未向上游派发。
+const RefundNotStartedCode = "REFUND_NOT_STARTED"
+
+// Refunder 支付宝退款接口，空流水号表示失败。
 type Refunder interface {
 	Refund(orderNo string, refundCents int64, reason string) string
 }
@@ -46,7 +50,7 @@ type RefundInput struct {
 	RequestID string
 }
 
-// RefundOptions 两个入口（接入方 Key / 后台 JWT）的差异都在这里。
+// RefundOptions 退款归属及审计信息。
 type RefundOptions struct {
 	// GroupID 传了就把订单查询限定到这个分组（网关调用路径）。
 	GroupID *int64
@@ -56,20 +60,19 @@ type RefundOptions struct {
 	IP *string
 }
 
-// RefundResult 退款回执。
+// RefundResult 人民币退款回执，实际外币金额单独返回。
 type RefundResult struct {
-	OrderNo        string  `json:"orderNo"`
-	RefundedAmount float64 `json:"refundedAmount"`
-	RefundTradeNo  string  `json:"refundTradeNo"`
-	Currency       string  `json:"currency"`
-	Status         string  `json:"status"`
-	RequestID      string  `json:"requestId"`
+	OrderNo               string   `json:"orderNo"`
+	RefundedAmount        float64  `json:"refundedAmount"`
+	RefundTradeNo         string   `json:"refundTradeNo"`
+	Currency              string   `json:"currency"`
+	ForeignRefundedAmount *float64 `json:"foreignRefundedAmount,omitempty"`
+	ForeignCurrency       string   `json:"foreignCurrency,omitempty"`
+	Status                string   `json:"status"`
+	RequestID             string   `json:"requestId"`
 }
 
-// RefundService 与渠道无关的退款编排。
-//
-// `/gateway/refund`（接入方 Key）和 `/admin/refund`（JWT）共用这条流程：
-// 校验余额 → 标记退款中 → 派发到上游网关 → 落地退款 → 记日志。
+// RefundService 统一处理退款预留、上游派发及结果确认。
 type RefundService struct {
 	log      *logger.Logger
 	store    *db.Store
@@ -92,7 +95,7 @@ func NewRefundService(store *db.Store, payments *PaymentService, alipay Refunder
 // Execute 走完整退款流程。
 func (s *RefundService) Execute(dto RefundInput, opts RefundOptions) (*RefundResult, error) {
 	if dto.OrderNo == "" || math.IsNaN(dto.Amount) || math.IsInf(dto.Amount, 0) || dto.Amount < 0.01 || dto.Amount >= float64(math.MaxInt64)/100 {
-		return nil, httperr.BadRequest("orderNo 和 amount 为必填项")
+		return nil, httperr.WithCode(httperr.BadRequest("orderNo 和 amount 为必填项"), RefundNotStartedCode)
 	}
 	requestID := strings.TrimSpace(dto.RequestID)
 	if requestID == "" {
@@ -101,7 +104,7 @@ func (s *RefundService) Execute(dto RefundInput, opts RefundOptions) (*RefundRes
 	if len(requestID) > 64 || strings.IndexFunc(requestID, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-')
 	}) >= 0 {
-		return nil, httperr.BadRequest("requestId 只能包含字母、数字、下划线和连字符，最多64字符")
+		return nil, httperr.WithCode(httperr.BadRequest("requestId 只能包含字母、数字、下划线和连字符，最多64字符"), RefundNotStartedCode)
 	}
 	refundCents := money.YuanToCents(dto.Amount)
 	operationID := refundOperationID(dto.OrderNo, requestID)
@@ -109,19 +112,15 @@ func (s *RefundService) Execute(dto RefundInput, opts RefundOptions) (*RefundRes
 	if err != nil {
 		return nil, err
 	}
-	currency := "CNY"
-	if order.PayMethod == "paypal" {
-		currency = strDeref(order.ForeignCurrency, "USD")
-	}
 	if !dispatch {
-		return &RefundResult{OrderNo: dto.OrderNo, RefundedAmount: money.ToYuan(op.Amount), RefundTradeNo: strDeref(op.TradeNo, ""), Currency: currency, Status: "completed", RequestID: requestID}, nil
+		return refundResult(order, op, requestID, strDeref(op.TradeNo, ""), "completed"), nil
 	}
-	tradeNo, currency, status, dispatchErr := s.dispatch(order, op)
+	tradeNo, _, status, dispatchErr := s.dispatch(order, op)
 	if status == "FAILED" {
 		if err := s.failOperation(dto.OrderNo, operationID); err != nil {
 			return nil, err
 		}
-		return nil, httperr.BadRequest("上游退款失败: 网关未处理退款请求")
+		return nil, httperr.WithCode(httperr.BadRequest("上游退款失败: 网关未处理退款请求"), "REFUND_FAILED")
 	}
 	if dispatchErr != nil || status != "COMPLETED" || tradeNo == "" {
 		opStatus := db.RefundPending
@@ -136,7 +135,7 @@ func (s *RefundService) Execute(dto RefundInput, opts RefundOptions) (*RefundRes
 		if err := s.store.Refunds.Update(operationID, opStatus, trade); err != nil {
 			return nil, err
 		}
-		return &RefundResult{OrderNo: dto.OrderNo, RefundTradeNo: tradeNo, Currency: currency, Status: "pending", RequestID: requestID}, nil
+		return refundResult(order, op, requestID, tradeNo, "pending"), nil
 	}
 	if _, err := s.payments.completeRefund(dto.OrderNo, refundCents, tradeNo, opts.GroupID, operationID); err != nil {
 		return nil, err
@@ -145,17 +144,25 @@ func (s *RefundService) Execute(dto RefundInput, opts RefundOptions) (*RefundRes
 	if actor == "" {
 		actor = "unknown"
 	}
-	s.log.Log(fmt.Sprintf("Refund done %s %v %s by %s tradeNo=%s",
-		dto.OrderNo, strconv.FormatFloat(dto.Amount, 'f', -1, 64), currency, actor, tradeNo))
+	s.log.Log(fmt.Sprintf("Refund done %s %v CNY by %s tradeNo=%s",
+		dto.OrderNo, strconv.FormatFloat(money.ToYuan(op.Amount), 'f', -1, 64), actor, tradeNo))
 
-	return &RefundResult{
-		OrderNo:        dto.OrderNo,
-		RefundedAmount: dto.Amount,
-		RefundTradeNo:  tradeNo,
-		Currency:       currency,
-		Status:         "completed",
-		RequestID:      requestID,
-	}, nil
+	return refundResult(order, op, requestID, tradeNo, "completed"), nil
+}
+
+func refundResult(order *db.PaymentOrder, op *db.RefundOperation, requestID, tradeNo, status string) *RefundResult {
+	result := &RefundResult{OrderNo: order.OrderNo, RefundTradeNo: tradeNo, Currency: "CNY", Status: status, RequestID: requestID}
+	if status == "completed" {
+		result.RefundedAmount = money.ToYuan(op.Amount)
+	}
+	if order.PayMethod == "paypal" && op.ProviderCurrency != nil {
+		result.ForeignCurrency = *op.ProviderCurrency
+		if status == "completed" && op.ProviderAmount != nil {
+			amount := money.ToYuan(*op.ProviderAmount)
+			result.ForeignRefundedAmount = &amount
+		}
+	}
+	return result
 }
 
 // reserve 在同一事务检查归属、余额和状态，只有抢占成功的请求能派发。
@@ -184,7 +191,7 @@ func (s *RefundService) reserve(orderNo string, cents int64, requestID, operatio
 				return nil
 			}
 			if op.Status == db.RefundFailed {
-				return httperr.Conflict("该退款请求已失败，请使用新的 requestId")
+				return httperr.WithCode(httperr.Conflict("该退款请求已失败，请使用新的 requestId"), "REFUND_FAILED")
 			}
 			if order.Status != db.StatusRefunding || op.Status == db.RefundProcessing && op.UpdatedAt.Add(2*time.Minute).After(time.Now()) {
 				return httperr.Conflict("退款请求正在处理")
@@ -193,6 +200,9 @@ func (s *RefundService) reserve(orderNo string, cents int64, requestID, operatio
 				return httperr.Conflict("未知退款结果已超过安全重试期限，需要人工核对上游记录")
 			}
 			if order.PayMethod == "paypal" {
+				if op.ProviderAmount == nil || *op.ProviderAmount <= 0 || op.ProviderCurrency == nil || *op.ProviderCurrency == "" {
+					return refundReconciliationError()
+				}
 				if _, ok := s.paypal.(StructuredPayPalRefunder); !ok {
 					return httperr.Conflict("该渠道不支持重试在途退款")
 				}
@@ -215,7 +225,22 @@ func (s *RefundService) reserve(orderNo string, cents int64, requestID, operatio
 		if cents > order.Amount-order.RefundedAmount {
 			return httperr.BadRequest("退款金额超过可退余额")
 		}
-		op = &db.RefundOperation{ID: operationID, RequestID: requestID, Reason: reason, OrderNo: orderNo, Amount: cents, Status: db.RefundProcessing}
+		providerAmount, providerCurrency := cents, "CNY"
+		if order.PayMethod == "paypal" {
+			if strDeref(order.ThirdPartyTradeNo, "") == "" {
+				return httperr.BadRequest("订单缺少 PayPal captureId，无法退款")
+			}
+			history, err := tx.Refunds.ListByOrderNo(orderNo)
+			if err != nil {
+				return err
+			}
+			providerAmount, providerCurrency, err = allocatePayPalRefund(order, cents, history)
+			if err != nil {
+				return err
+			}
+		}
+		op = &db.RefundOperation{ID: operationID, RequestID: requestID, Reason: reason, OrderNo: orderNo,
+			Amount: cents, ProviderAmount: &providerAmount, ProviderCurrency: &providerCurrency, Status: db.RefundProcessing}
 		if err := tx.Refunds.Insert(op); err != nil {
 			return err
 		}
@@ -226,7 +251,73 @@ func (s *RefundService) reserve(orderNo string, cents int64, requestID, operatio
 		dispatch = true
 		return nil
 	})
+	if err != nil && op == nil {
+		if rejected := httperr.As(err); rejected != nil && rejected.Status >= 400 && rejected.Status < 500 {
+			// 未预留或派发的请求可修改后重新提交。
+			err = httperr.WithCode(rejected, RefundNotStartedCode)
+		}
+	}
 	return order, op, dispatch, err
+}
+
+func refundReconciliationError() *httperr.Error {
+	return httperr.WithCode(httperr.Conflict("历史退款金额与上游余额无法核对，需要人工核对上游记录"), "REFUND_RECONCILIATION_REQUIRED")
+}
+
+// 按累计人民币退款分配外币金额，末笔退清上游剩余余额。
+func allocatePayPalRefund(order *db.PaymentOrder, cents int64, history []*db.RefundOperation) (int64, string, error) {
+	currency := strings.ToUpper(strDeref(order.ForeignCurrency, "USD"))
+	if currency == "" {
+		currency = "USD"
+	}
+	if order.Amount <= 0 || order.RefundedAmount < 0 || order.RefundedAmount >= order.Amount ||
+		order.ForeignAmount == nil || *order.ForeignAmount <= 0 || cents <= 0 || cents > order.Amount-order.RefundedAmount {
+		return 0, currency, refundReconciliationError()
+	}
+	foreignTotal := *order.ForeignAmount
+	var completedCNY, completedForeign int64
+	for _, op := range history {
+		if op.Status != db.RefundCompleted {
+			continue
+		}
+		if op.Amount <= 0 || op.Amount > order.Amount-completedCNY || op.ProviderAmount == nil ||
+			*op.ProviderAmount <= 0 || *op.ProviderAmount > foreignTotal-completedForeign ||
+			op.ProviderCurrency == nil || !strings.EqualFold(*op.ProviderCurrency, currency) {
+			return 0, currency, refundReconciliationError()
+		}
+		completedCNY += op.Amount
+		completedForeign += *op.ProviderAmount
+	}
+	if completedCNY != order.RefundedAmount {
+		return 0, currency, refundReconciliationError()
+	}
+	remainingForeign := foreignTotal - completedForeign
+	if remainingForeign <= 0 {
+		return 0, currency, refundReconciliationError()
+	}
+	cumulativeCNY := order.RefundedAmount + cents
+	if cumulativeCNY == order.Amount {
+		return remainingForeign, currency, nil
+	}
+	amount := proportionalRefundAmount(cumulativeCNY, order.Amount, foreignTotal) - completedForeign
+	if amount < 1 {
+		amount = 1
+	}
+	// 最小退款不能耗尽剩余人民币退款所需的最后一个外币单位。
+	if amount >= remainingForeign {
+		return 0, currency, httperr.BadRequest("本次退款金额无法按渠道最小单位拆分，请调整金额或退还全部余额")
+	}
+	return amount, currency, nil
+}
+
+func proportionalRefundAmount(cumulative, total, foreign int64) int64 {
+	// 金额为正且累计不超订单；128 位中间值避免浮点误差与乘法溢出。
+	high, low := bits.Mul64(uint64(cumulative), uint64(foreign))
+	quotient, remainder := bits.Div64(high, low, uint64(total))
+	if remainder*2 >= uint64(total) {
+		quotient++
+	}
+	return int64(quotient)
 }
 
 // 上游请求ID限制38字符；按订单隔离调用方标识，避免不同分组的相同requestId互相冲突。
@@ -260,22 +351,10 @@ func (s *RefundService) dispatch(order *db.PaymentOrder, op *db.RefundOperation)
 		if strDeref(order.ThirdPartyTradeNo, "") == "" {
 			return "", "USD", "FAILED", httperr.BadRequest("订单缺少 PayPal captureId，无法退款")
 		}
-		currency := strDeref(order.ForeignCurrency, "")
-		if currency == "" {
-			currency = "USD"
+		if op.ProviderAmount == nil || op.ProviderCurrency == nil {
+			return "", "", "UNKNOWN", refundReconciliationError()
 		}
-		// PayPal 按外币（美分）退。部分退款时 dto.amount 是原始人民币元，
-		// 按下单时记下的汇率折算成美分。
-		// 至少 1 分：小额按比例折算会被 round 抹成 0，PayPal 直接报
-		// CANNOT_BE_ZERO_OR_NEGATIVE。
-		paypalCents := refundCents
-		if order.ForeignAmount != nil && *order.ForeignAmount != 0 && order.Amount != 0 {
-			proRated := int64(math.Round(float64(refundCents) / float64(order.Amount) * float64(*order.ForeignAmount)))
-			if proRated < 1 {
-				proRated = 1
-			}
-			paypalCents = proRated
-		}
+		paypalCents, currency := *op.ProviderAmount, *op.ProviderCurrency
 		if op.TradeNo != nil {
 			if gateway, ok := s.paypal.(PayPalRefundQuerier); ok {
 				status, err := gateway.QueryRefund(*op.TradeNo, paypalCents, currency)

@@ -10,12 +10,12 @@ import (
 	"sandbox-pay/internal/logger"
 )
 
-// GenerateApiKey creates a 256-bit bearer credential. Only its hash is stored.
+// GenerateApiKey 生成 256 位令牌，存储时仅保留哈希。
 func GenerateApiKey() string {
 	return "sp_sandbox_" + randomHex(32)
 }
 
-// ApiKeyDTO lists metadata. Key is populated only in a creation receipt.
+// ApiKeyDTO 返回令牌元数据，Key 仅在签发回执中提供。
 type ApiKeyDTO struct {
 	ID            int64   `json:"id"`
 	GroupID       int64   `json:"groupId"`
@@ -33,7 +33,7 @@ type ApiKeyDTO struct {
 
 type GroupKeyDTO = ApiKeyDTO
 
-// GroupWithKeys returns project configuration and credential metadata.
+// GroupWithKeys 返回项目配置与令牌元数据。
 type GroupWithKeys struct {
 	ID                int64         `json:"id"`
 	Name              string        `json:"name"`
@@ -73,7 +73,7 @@ func (s *GroupService) Init() error {
 		return err
 	}
 	if generated {
-		// Only this initial receipt has the plaintext bearer credential.
+		// 完整令牌仅在首次签发时展示。
 		s.log.Warn(fmt.Sprintf("未配置 GROUP_API_KEY，首次生成的令牌仅此次完整展示，请保存：\n  GROUP_API_KEY=%s", key.Key))
 		return nil
 	}
@@ -137,14 +137,13 @@ func (s *GroupService) EnsureSeed() (*db.Group, *db.APIKey, bool, error) {
 	return group, key, generated, nil
 }
 
-// DefaultGroup selects the first project for sandbox requests without a token.
-// Authenticated sandbox callbacks use that project's independent webhook secret.
+// DefaultGroup 为未指定令牌的沙箱请求选择默认项目，回调使用其独立密钥。
 func (s *GroupService) DefaultGroup() (*db.Group, error) {
 	group, _, _, err := s.EnsureSeed()
 	return group, err
 }
 
-// ListGroups never returns bearer credentials or webhook signing secrets.
+// ListGroups 不返回完整令牌或回调签名密钥。
 func (s *GroupService) ListGroups(scopes ...[]int64) ([]GroupWithKeys, error) {
 	groups, err := s.store.Groups.List(scopes...)
 	if err != nil {
@@ -161,7 +160,7 @@ func (s *GroupService) ListGroups(scopes ...[]int64) ([]GroupWithKeys, error) {
 	return out, nil
 }
 
-// CreateGroup 新建分组，顺带签发第一把 Key —— 没 Key 的分组没用。
+// CreateGroup 创建分组并签发第一把 API Key。
 func (s *GroupService) CreateGroup(name, keyName string) (*GroupWithKeys, error) {
 	var result *GroupWithKeys
 	err := s.store.Do(func(tx *db.TxScope) error {
@@ -216,10 +215,7 @@ func (s *GroupService) IssueKey(groupID int64, name string) (*ApiKeyDTO, error) 
 	return toApiKeyDTO(key, group), nil
 }
 
-// ToggleKey 停用 / 启用一把 Key。
-//
-// Disabling only blocks new API authentication. Existing order callbacks retain
-// their own signing snapshot, independently of token lifecycle changes.
+// ToggleKey 切换令牌状态；停用不影响已有订单的独立回调签名快照。
 func (s *GroupService) ToggleKey(keyID int64) (*ApiKeyDTO, error) {
 	var key *db.APIKey
 	var group *db.Group

@@ -16,9 +16,7 @@ import (
 	"sandbox-pay/internal/jwt"
 )
 
-// AuthService 本地账号密码登录 + 会话 JWT。
-//
-// 没有第三方 IdP：管理员账号就是 users 表里的一行，密码是 bcrypt hash。
+// AuthService 使用本地 bcrypt 密码与可撤销 JWT 会话。
 type AuthService struct {
 	store *db.Store
 	cfg   config.Config
@@ -43,24 +41,19 @@ var (
 	dummyHashValue string
 )
 
-// dummyHash 一个恒定的真实 bcrypt hash。
-//
-// 用户不存在时也得跑一次 compare，让耗时保持一致，不通过响应时间泄漏
-// 账号是否存在。用 sync.Once 惰性生成，避免启动就付一次 bcrypt 的钱。
+// dummyHash 让不存在的账号也执行 bcrypt 校验，减少响应时间泄漏。
 func dummyHash() string {
 	dummyHashOnce.Do(func() {
 		h, err := bcrypt.GenerateFromPassword([]byte("sandbox-pay-timing-equalizer"), bcrypt.DefaultCost)
 		if err != nil {
-			panic(err) // 熵源/bcrypt 挂了没有降级方案
+			panic(err)
 		}
 		dummyHashValue = string(h)
 	})
 	return dummyHashValue
 }
 
-// ValidateUser 校验用户名密码。
-//
-// 任何不匹配都抛 401，消息故意写得笼统，免得被用来枚举有效用户名。
+// ValidateUser 统一返回认证失败，避免泄漏账号是否存在。
 func (s *AuthService) ValidateUser(username, password string) (*db.User, error) {
 	user, err := s.store.Users.FindByUsername(username)
 	if err != nil {
@@ -136,7 +129,7 @@ func ClaimID(payload map[string]any, key string) int64 {
 	return 0
 }
 
-// ValidateSession rejects pre-upgrade JWTs and checks current account state on every request.
+// ValidateSession 每次请求核验账号及会话状态，并拒绝升级前的旧 JWT。
 func (s *AuthService) ValidateSession(payload map[string]any) (*db.User, string, error) {
 	userID, version := ClaimID(payload, "sub"), ClaimID(payload, "sv")
 	id, _ := payload["jti"].(string)

@@ -1,14 +1,6 @@
 package services
 
-// internal/services 各测试共用的桩和工具。
-//
-// 对应 TS 的 testing/fakes.ts + testing/silence.ts：
-// - fakeHTTP        —— 假 httpclient.Client（exchange-rate / notify 用）
-// - fakeNotify      —— 假 NotifyEnqueuer（payment / refund 用）
-// - fakeAlipay 等    —— 假退款网关（refund 用）
-// - newTestStore    —— 每个测试一个 t.TempDir() 上的真 SQLite
-// - TestMain        —— logger.SetSilent(true)，测试故意走失败分支，
-//                      WARN/ERROR 混进 go test 输出会让全绿的运行看起来像炸了
+// 业务测试共用的临时数据库、HTTP 与支付渠道桩。
 
 import (
 	"math"
@@ -71,7 +63,7 @@ func insertOrder(t *testing.T, store *db.Store, o *db.PaymentOrder) {
 	}
 }
 
-// reloadOrder 重新读回订单行（代替 TS 里断言 fake repo 的 update 调用）。
+// reloadOrder 读取持久化后的订单状态。
 func reloadOrder(t *testing.T, store *db.Store, orderNo string) *db.PaymentOrder {
 	t.Helper()
 	o, err := store.Orders.FindByOrderNo(orderNo, false)
@@ -81,8 +73,7 @@ func reloadOrder(t *testing.T, store *db.Store, orderNo string) *db.PaymentOrder
 	return o
 }
 
-// requireErrStatus 断言 err 是带指定 HTTP 状态的 *httperr.Error
-// （对应 TS 的 toThrow(BadRequestError / ConflictError / NotFoundError)）。
+// requireErrStatus 检查业务错误的 HTTP 状态。
 func requireErrStatus(t *testing.T, err error, want int) {
 	t.Helper()
 	if err == nil {
@@ -97,7 +88,7 @@ func requireErrStatus(t *testing.T, err error, want int) {
 	}
 }
 
-// requireErrMsg 断言错误消息包含子串（TS 的 toThrow('文案')）。
+// requireErrMsg 检查错误消息包含指定文本。
 func requireErrMsg(t *testing.T, err error, substr string) {
 	t.Helper()
 	if err == nil {
@@ -108,8 +99,7 @@ func requireErrMsg(t *testing.T, err error, substr string) {
 	}
 }
 
-// requireCloseTo 对应 TS 的 toBeCloseTo(expected, digits)：
-// |got-want| < 10^-digits / 2。
+// requireCloseTo 按指定小数位比较数值。
 func requireCloseTo(t *testing.T, got, want float64, digits int) {
 	t.Helper()
 	if diff := math.Abs(got - want); diff >= math.Pow(10, -float64(digits))/2 {
@@ -117,9 +107,7 @@ func requireCloseTo(t *testing.T, got, want float64, digits int) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// fake httpclient.Client —— 对应 TS 的 fakeHttp()
-// ---------------------------------------------------------------------------
+// HTTP 请求桩。
 
 type fakeHTTP struct {
 	getFn  func(url string, timeout time.Duration) (*httpclient.Response, error)
@@ -158,9 +146,7 @@ func (f *fakeHTTP) Post(url string, body any, headers map[string]string, timeout
 	return f.postFn(url, body, headers, timeout)
 }
 
-// ---------------------------------------------------------------------------
-// fake NotifyEnqueuer —— payment / refund 测试用
-// ---------------------------------------------------------------------------
+// 回调入队桩。
 
 type notifyCall struct {
 	url          string
@@ -182,9 +168,7 @@ func (f *fakeNotify) PrepareNotification(url string, notification PaymentNotific
 	return (&NotifyService{}).PrepareNotification(url, notification, signingKey)
 }
 
-// ---------------------------------------------------------------------------
-// fake 退款网关 —— refund 测试用（对应 TS 的 alipayService/paypalService mock）
-// ---------------------------------------------------------------------------
+// 退款渠道桩。
 
 type alipayRefundCall struct {
 	orderNo string
@@ -192,8 +176,7 @@ type alipayRefundCall struct {
 	reason  string
 }
 
-// fakeAlipay 模拟支付宝网关：记录调用，返回预设的退款单号。
-// ret 为空串 = 上游失败 —— Go 网关契约用 "" 而不是 panic/throw。
+// fakeAlipay 记录调用，空返回值表示退款失败。
 type fakeAlipay struct {
 	ret   string
 	calls []alipayRefundCall

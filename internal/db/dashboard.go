@@ -7,8 +7,7 @@ import (
 	"time"
 )
 
-// DashboardSummary describes a cohort of orders selected by their creation date.
-// Paid orders remain successful after a partial or full refund.
+// DashboardSummary 按订单创建日期统计，部分或全额退款仍计入支付成功订单。
 type DashboardSummary struct {
 	AmountCents         int64
 	SuccessCount        int64
@@ -29,10 +28,7 @@ type DashboardChannel struct {
 	DashboardSummary
 }
 
-// DashboardOrder 运营面板「最近订单」的一行。
-//
-// 只取表格要显示的列 —— 订单详情那些字段（回调地址、上游单号）
-// 属于订单页，面板里既用不上也不该多带一份。
+// DashboardOrder 仅包含最近订单列表所需的展示字段。
 type DashboardOrder struct {
 	OrderNo     string
 	ProductName string
@@ -42,7 +38,7 @@ type DashboardOrder struct {
 	CreatedAt   time.Time
 }
 
-// DashboardRecentLimit 「最近订单」条数。正好铺满一屏表格，不用翻页。
+// DashboardRecentLimit 限制看板中的最近订单条数。
 const DashboardRecentLimit = 8
 
 type DashboardTasks struct {
@@ -60,14 +56,12 @@ type DashboardSnapshot struct {
 	Previous DashboardSummary
 	Trend    []DashboardDay
 	Channels []DashboardChannel
-	// Recent 全部订单里最新的几条，不受统计区间限制 ——
-	// 本期没有订单时，面板不该空着。
+	// Recent 不受统计日期区间限制。
 	Recent []DashboardOrder
 	Tasks  DashboardTasks
 }
 
-// Dashboard uses one read transaction so its aggregates share the same snapshot.
-// The half-open windows preserve midnight boundaries in every requested offset.
+// Dashboard 在同一读取事务中统计，使用半开区间处理本地日期边界。
 func (s *Store) Dashboard(previousStart, start, end time.Time, utcOffset int, scopes ...[]int64) (*DashboardSnapshot, error) {
 	projectIDs := firstProjectScope(scopes)
 	orderScope, scopeArgs := ProjectScopeSQL(`"groupId"`, projectIDs)
@@ -138,8 +132,7 @@ func (s *Store) Dashboard(previousStart, start, end time.Time, utcOffset int, sc
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	// createdAt 是文本列，同一毫秒的订单靠 rowid（插入顺序）兜底，
-	// 保证多次刷新看到的是同一个顺序。
+	// 相同创建时间按插入顺序排序，保持列表稳定。
 	rows, err = tx.Query(`SELECT "orderNo", "productName", "payMethod", "status", "amount", "createdAt"
 		FROM "payment_orders" WHERE `+orderScope+` ORDER BY "createdAt" DESC, rowid DESC LIMIT ?`, append(append([]any{}, scopeArgs...), DashboardRecentLimit)...)
 	if err != nil {

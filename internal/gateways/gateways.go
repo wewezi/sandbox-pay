@@ -54,8 +54,7 @@ type CashierPaymentInfo struct {
 //	expired / failed —— 订单基础字段和返回地址
 //	pending —— 多出 expireAt / paymentInfo / availableChannels
 //
-// availableChannels lists selectable methods for a pending merchant order.
-// The selected method does not prevent choosing another one before payment.
+// availableChannels 列出待支付订单可切换的渠道。
 type CashierInfo struct {
 	OrderNo           string                `json:"orderNo"`
 	Amount            float64               `json:"amount"`

@@ -26,7 +26,16 @@ func (a *App) registerAdmin(r chi.Router) {
 		a.registerTeam(r)
 
 		r.Get("/stats", httpx.H(func(w http.ResponseWriter, r *http.Request) error {
-			out, err := a.c.Admin.GetStats(optInt64(r, "groupId"), httpx.ProjectScope(r.Context()))
+			utcOffset, err := parseUTCOffset(queryParam(r, "utcOffset"))
+			if err != nil {
+				return err
+			}
+			out, err := a.c.Admin.GetFilteredStats(services.TransactionOpts{
+				GroupID: optInt64(r, "groupId"), ProjectIDs: httpx.ProjectScope(r.Context()),
+				Status: queryParam(r, "status"), PayMethod: queryParam(r, "payMethod"),
+				DateFrom: queryParam(r, "dateFrom"), DateTo: queryParam(r, "dateTo"),
+				UTCOffset: utcOffset, Keyword: queryParam(r, "keyword"),
+			})
 			if err != nil {
 				return err
 			}
@@ -169,7 +178,7 @@ func (a *App) registerAdmin(r chi.Router) {
 // doRefund 后台退款：不传 GroupID，所以任意分组的订单都能退。
 func (a *App) doRefund() httpx.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		body, err := validate.Check(httpx.JSONBody(r), refundSchema)
+		body, err := checkRefundInput(r)
 		if err != nil {
 			return err
 		}

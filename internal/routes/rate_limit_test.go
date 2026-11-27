@@ -1,8 +1,4 @@
-// 全局限流的 e2e。
-//
-// THROTTLE_LIMIT 在这个 harness 里压到 3（TS 版也是单独一个 spec 文件干这事）。
-// httpx.DefaultLimiter 是包级单例：这里手写的 IP（10.9.x / 10.1.x / 10.20.x …）
-// 和其他 spec 自动分配的 10.99.x 段错开，用例之间不会互相偷配额。
+// 全局限流测试将配额设为 3，并使用独立 IP 隔离其他用例。
 package routes
 
 import (

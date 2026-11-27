@@ -14,7 +14,7 @@ const usageColumns = `"id", "requestId", "method", "path", "statusCode", "durati
 "groupId", "groupName", "apiKeyId", "apiKeyName", "keyPrefix", "keySuffix", "clientIp",
 "clientLocation", "orderNo", "errorMessage", "createdAt"`
 
-// Insert appends a completed API request and fills its persisted ID/time.
+// Insert 保存已完成的 API 请求，并回填 ID 与时间。
 func (r *UsageRepo) Insert(log *UsageLog) error {
 	if log == nil {
 		return fmt.Errorf("使用日志为空")
@@ -83,8 +83,7 @@ func (o UsageSearchOpts) where() *Where {
 		w.Add(`("statusCode" < 200 OR "statusCode" >= 400)`)
 	}
 	if o.Keyword != "" {
-		// INSTR treats '%' and '_' literally instead of turning pasted identifiers
-		// into unintentional wildcard queries.
+		// INSTR 按字面匹配，避免标识符中的 %、_ 被解释为通配符。
 		w.Add(`(INSTR(LOWER("clientIp"), LOWER(?)) > 0 OR INSTR(LOWER("path"), LOWER(?)) > 0
 OR INSTR(LOWER("requestId"), LOWER(?)) > 0 OR INSTR(LOWER("orderNo"), LOWER(?)) > 0)`,
 			o.Keyword, o.Keyword, o.Keyword, o.Keyword)
@@ -93,8 +92,7 @@ OR INSTR(LOWER("requestId"), LOWER(?)) > 0 OR INSTR(LOWER("orderNo"), LOWER(?)) 
 	return w
 }
 
-// Search returns a page and a summary over every matching request. Call it on a
-// TxScope when the page and summary must represent the same database snapshot.
+// Search 返回筛选结果及统计；在事务中调用可保持分页与统计快照一致。
 func (r *UsageRepo) Search(opts UsageSearchOpts) ([]*UsageLog, int64, UsageSummary, error) {
 	w := opts.where()
 	var summary UsageSummary
@@ -133,6 +131,28 @@ func (r *UsageRepo) FindByID(id int64) (*UsageLog, error) {
 		return nil, nil
 	}
 	return item, err
+}
+
+func (r *UsageRepo) ExportPage(opts UsageSearchOpts, beforeID int64) ([]*UsageLog, error) {
+	where := opts.where()
+	if beforeID != 0 {
+		where.Add(`("createdAt", "id") < (SELECT "createdAt", "id" FROM "api_usage_logs" WHERE "id" = ?)`, beforeID)
+	}
+	rows, err := r.ex.Query(`SELECT `+usageColumns+` FROM "api_usage_logs"`+where.SQL()+` ORDER BY "createdAt" DESC, "id" DESC LIMIT ?`,
+		append(append([]any{}, where.Args()...), opts.Limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]*UsageLog, 0)
+	for rows.Next() {
+		item, err := scanUsageLog(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
 }
 
 func scanUsageLog(row scanner) (*UsageLog, error) {

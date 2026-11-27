@@ -339,7 +339,7 @@ class SpGroupsPage extends LitElement {
     const title = this.modalMode === 'create' ? '创建令牌' : this.modalMode === 'receipt' ? '令牌已创建' : '项目回调密钥';
     return html`
       <main class="wrap">
-        <div class="tokens-head"><div class="page-head"><h1>API令牌</h1><p>创建令牌即可接入，项目回调使用独立签名密钥。</p></div>
+        <div class="tokens-head"><div class="page-head"><h1>API令牌</h1></div>
           <div class="head-actions"><button type="button" data-refresh ?disabled=${this.loading || this.pending.size > 0} @click=${() => void this.load()}>${this.loading ? '加载中…' : '刷新'}</button>
             <button type="button" class="primary" data-create-token ?disabled=${this.loading || this.pending.has('create-token') || !canCreateToken} @click=${this.openCreate}>创建令牌</button></div></div>
         ${this.listError ? html`<section class="panel list-error" role="alert"><p>令牌列表加载失败：${this.listError}</p>
@@ -359,19 +359,19 @@ class SpGroupsPage extends LitElement {
               <td class="acts"><a data-token-usage href=${`/notifications?apiKeyId=${token.id}`} aria-label=${`查看 ${token.name} 的使用日志`}>使用日志</a>
                 <button type="button" data-toggle-token class=${token.isActive ? 'danger' : ''}
                 ?disabled=${this.pending.has(`token:${token.id}`)} @click=${() => void this.toggleToken(token)}>${token.isActive ? '停用' : '启用'}</button></td>
-            </tr>`)}</tbody></table></div>` : html`<div class="empty-tokens"><p>${this.loading ? '正在加载令牌…' : this.listError ? '列表暂不可用，请重试。' : '暂无令牌，创建一枚即可开始调用 API。'}</p>
+            </tr>`)}</tbody></table></div>` : html`<div class="empty-tokens"><p>${this.loading ? '正在加载令牌…' : this.listError ? '列表暂不可用，请重试。' : '还没有令牌。'}</p>
               ${!this.loading && !this.listError && canCreateToken ? html`<button type="button" class="primary" @click=${this.openCreate}>创建令牌</button>` : nothing}</div>`}
           <p class="token-note">完整令牌仅创建时显示。停用令牌会禁止新 API 请求，已有订单和回调继续处理。</p>
         </section>
         <details class="panel projects"><summary>项目与回调设置</summary><div class="projects-body">
-          <p class="token-note">${this.superAdmin ? '默认项目即可使用。需要隔离不同应用的数据时，再创建项目。' : '当前显示已分配给你的项目。如需新增项目或调整权限，请联系超级管理员。'}</p>
+          <p class="token-note">${this.superAdmin ? '不同应用需要隔离数据时，可分别创建项目。' : '仅显示已分配的项目；调整权限请联系超级管理员。'}</p>
           <div class="project-list">${repeat(this.groups, (group) => group.id, (group) => html`<section class="project-item" data-project-id=${group.id}>
             <div class="project-heading"><div class="project-title"><strong>${group.name}</strong>${group.id === this.defaultProject?.id ? html`<span class="default-label">${this.superAdmin ? '默认项目' : '默认选择'}</span>` : nothing}
               <span class=${`badge ${group.isActive ? 'ok' : 'err'}`}>${group.isActive ? '启用' : '已停用'}</span></div>
               <div class="project-actions"><button type="button" data-webhook @click=${() => void this.openWebhook(group)}>查看回调密钥</button>
                 <button type="button" data-toggle-project class=${group.isActive ? 'danger' : ''} ?disabled=${this.pending.has(`project:${group.id}`)}
                   @click=${() => void this.toggleProject(group)}>${group.isActive ? '停用项目' : '启用项目'}</button></div></div>
-            ${!group.isActive ? html`<p class="token-note">该项目的全部令牌暂不可调用 API。启用项目后，未被单独停用的令牌恢复可用。</p>` : nothing}
+            ${!group.isActive ? html`<p class="token-note">该项目全部令牌暂不可用。重新启用项目后，未被单独停用的令牌恢复使用。</p>` : nothing}
           </section>`)}</div>
           ${this.superAdmin ? html`<form class="row project-form" novalidate @submit=${this.createProject}><div class="field grow"><label for="projectName">项目名称</label>
             <input id="projectName" required maxlength="100" placeholder="例如：另一个应用" .value=${this.projectName} ?disabled=${this.pending.has('create-project')}

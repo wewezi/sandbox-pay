@@ -40,18 +40,19 @@ type demoProject struct {
 }
 
 type demoOrder struct {
-	row        map[string]any
-	project    *demoProject
-	key        map[string]any
-	created    time.Time
-	paid       time.Time
-	number     string
-	external   string
-	method     string
-	amount     int64
-	refunded   int64
-	trade      string
-	lastNotify map[string]any
+	row              map[string]any
+	project          *demoProject
+	key              map[string]any
+	created          time.Time
+	paid             time.Time
+	number           string
+	external         string
+	method           string
+	amount           int64
+	refunded         int64
+	providerRefunded int64
+	trade            string
+	lastNotify       map[string]any
 }
 
 type demoBuilder struct {
@@ -64,10 +65,10 @@ type demoBuilder struct {
 	taskID, auditID   int64
 	logID             int64
 	examples          []DemoExample
+	err               error
 }
 
-// SeedDemo derives a sixty-day operating history from business scenarios.
-// Credentials use real hashes; business fields come from the same event chain.
+// SeedDemo 按业务事件生成 60 天演示记录，凭证使用真实哈希。
 func SeedDemo(store *db.Store, cfg config.Config, now time.Time) (*DemoSeedSummary, error) {
 	if !config.Bool(cfg, "ENABLE_SANDBOX") {
 		return nil, fmt.Errorf("种子数据仅允许在沙箱模式中生成")
@@ -87,6 +88,9 @@ func SeedDemo(store *db.Store, cfg config.Config, now time.Time) (*DemoSeedSumma
 	b.setup(administrator, string(hash))
 	b.history()
 	b.showcase()
+	if b.err != nil {
+		return nil, b.err
+	}
 	b.data["operation_settings"] = []map[string]any{{"id": 1, "usageRetentionDays": 90, "auditRetentionDays": 180, "attemptRetentionDays": 90, "backupIntervalHours": 24, "backupKeepCount": 7, "updatedAt": seedTime(b.now.Add(-24 * time.Hour))}}
 	if err := store.ReplaceDemoData(b.data); err != nil {
 		return nil, err
@@ -129,8 +133,7 @@ func (b *demoBuilder) setup(admin *db.User, passwordHash string) {
 		}
 		b.users[id] = name
 		b.add("users", map[string]any{"id": id, "username": name, "password": userHash, "role": role, "isActive": active, "sessionVersion": version, "createdAt": seedTime(created), "updatedAt": seedTime(updated)})
-		// Historical sessions have matching login/logout audit events. No old
-		// or invented usable browser token is retained by the replacement.
+		// 历史会话与审计对应，不保留可使用的浏览器令牌。
 		login := b.now.AddDate(0, 0, -25).Add(time.Duration(i) * time.Hour)
 		logout := login.Add(90 * time.Minute)
 		sessionID := seedID("session:"+name) + seedID("session-revoked:"+name)
@@ -319,13 +322,31 @@ func (b *demoBuilder) pay(order *demoOrder, when time.Time, delivery string) {
 }
 
 func (b *demoBuilder) refund(order *demoOrder, amount int64, reason, state string, when time.Time) {
+	providerAmount, providerCurrency := amount, "CNY"
+	if order.method == "paypal" {
+		foreign := order.row["foreignAmount"].(int64)
+		remaining := foreign - order.providerRefunded
+		providerAmount = proportionalRefundAmount(order.refunded+amount, order.amount, foreign) - order.providerRefunded
+		if providerAmount < 1 {
+			providerAmount = 1
+		}
+		if order.refunded+amount == order.amount {
+			providerAmount = remaining
+		}
+		if providerAmount <= 0 || providerAmount > remaining || (order.refunded+amount < order.amount && providerAmount == remaining) {
+			b.err = fmt.Errorf("演示退款无法按上游最小单位拆分: %s", order.number)
+			return
+		}
+		providerCurrency = "USD"
+	}
 	request := fmt.Sprintf("refund_%s_%d", order.external, len(b.data["refund_operations"])+1)
 	trade := "REF_" + seedID(request)[:20]
-	row := map[string]any{"id": refundOperationID(order.number, request), "requestId": request, "reason": reason, "orderNo": order.number, "amount": amount, "tradeNo": nil, "status": state, "createdAt": seedTime(when), "updatedAt": seedTime(when.Add(450 * time.Millisecond))}
+	row := map[string]any{"id": refundOperationID(order.number, request), "requestId": request, "reason": reason, "orderNo": order.number, "amount": amount, "providerAmount": providerAmount, "providerCurrency": providerCurrency, "tradeNo": nil, "status": state, "createdAt": seedTime(when), "updatedAt": seedTime(when.Add(450 * time.Millisecond))}
 	status, message := 200, ""
 	switch state {
 	case "completed":
 		order.refunded += amount
+		order.providerRefunded += providerAmount
 		order.row["refundedAmount"], order.row["refundTradeNo"], order.row["refundAt"] = order.refunded, trade, row["updatedAt"]
 		row["tradeNo"] = trade
 		order.row["status"] = db.StatusPaid
@@ -455,7 +476,7 @@ func (b *demoBuilder) showcase() {
 	b.taskID++
 	delayed.trade = fmt.Sprintf("SP_SANDBOX_%d", b.taskID)
 	delayed.row["thirdPartyTradeNo"] = delayed.trade
-	// Keep the notification trade aligned with the sandbox payment receipt.
+	// 回调流水与支付记录保持一致。
 	last := delayed.lastNotify
 	var event PaymentNotification
 	_ = json.Unmarshal([]byte(last["body"].(string)), &event)

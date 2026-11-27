@@ -65,7 +65,7 @@ func (f *refundFixture) insert(t *testing.T, mutate func(*db.PaymentOrder)) *db.
 	return order
 }
 
-// adminOpts 对应 TS 的 { actor: 'admin' }。
+// adminOpts 管理员退款入口的审计信息。
 func adminOpts() RefundOptions { return RefundOptions{Actor: "admin"} }
 
 // Port of server/src/services/refund.service.spec.ts
@@ -209,8 +209,8 @@ func TestRefundServiceExecute(t *testing.T) {
 		if call.reason != "" {
 			t.Errorf("paypal refund reason = %q, want empty", call.reason)
 		}
-		if result.Currency != "USD" {
-			t.Errorf("result.currency = %q, want USD", result.Currency)
+		if result.Currency != "CNY" || result.RefundedAmount != 50 || result.ForeignCurrency != "USD" || result.ForeignRefundedAmount == nil || *result.ForeignRefundedAmount != 7 {
+			t.Errorf("refund receipt mixed amount units: %+v", result)
 		}
 	})
 

@@ -7,7 +7,7 @@ export const dashboardStyles = css`
   .segmented { display: inline-flex; gap: 3px; padding: 3px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r); }
   .segmented button { padding: 4px 12px; font-size: 12px; border: 1px solid transparent; background: transparent; color: var(--muted); }
   .segmented button[aria-pressed="true"] { color: var(--text); background: var(--panel); border-color: var(--line); }
-  .dashboard-stats { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .dashboard-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .stat { padding: var(--s5); gap: 10px; min-width: 0; }
   .stat:first-child { border-color: color-mix(in srgb, var(--brand) 30%, var(--line)); }
   .stat .k { display: flex; align-items: center; justify-content: space-between; }
@@ -17,9 +17,11 @@ export const dashboardStyles = css`
   .comparison { font-size: 11.5px; color: var(--muted); margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line-soft); }
   .comparison.positive { color: var(--ok); }
   .comparison.negative { color: var(--err); }
-  .stat-icon { color: var(--muted-2); width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .primary-grid { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: var(--s5); align-items: stretch; }
-  .primary-grid > *, .lower-grid > * { min-width: 0; }
+  .secondary-metrics { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s6); margin-top: calc(var(--s3) * -1); color: var(--muted); font-size: 12px; }
+  .secondary-metrics > span { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s2); }
+  .secondary-metrics strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .metric-comparison { color: var(--muted-2); font-size: 11px; }
+  .lower-grid > * { min-width: 0; }
   .panel-title { display: flex; flex-direction: column; gap: 3px; }
   .panel-title p { font-size: 12px; color: var(--muted); }
   .trend-panel { gap: var(--s5); }
@@ -40,22 +42,28 @@ export const dashboardStyles = css`
   .chart-point { fill: var(--panel); stroke: var(--brand); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
   .x-axis { display: flex; justify-content: space-between; color: var(--muted-2); font-size: 11px; padding-top: 7px; }
   .chart-footnote { font-size: 11.5px; color: var(--muted); }
-  .task-panel { gap: 0; padding-bottom: var(--s4); }
-  .task-panel .panel-head { margin-bottom: var(--s4); }
+  .task-panel { gap: var(--s4); }
+  .task-panel.needs-attention { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+  .task-heading { display: flex; align-items: baseline; gap: var(--s3); }
+  .task-scope { color: var(--muted); font-size: 12px; }
   .task-panel .badge { font-size: 11px; }
-  .task { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: 13px 0; color: var(--text); border-top: 1px solid var(--line-soft); text-decoration: none; }
-  .task:hover { text-decoration: none; }
-  .task:hover .task-label { color: var(--brand); }
-  .task-info { display: flex; flex-direction: column; gap: 2px; }
-  .task-label { font-size: 13px; transition: color 0.12s; }
-  .task-detail { font-size: 11.5px; color: var(--muted); }
-  .task-value { display: flex; align-items: center; gap: var(--s3); color: var(--muted-2); }
-  .task-value strong { font-size: 20px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-  .task.attention .task-value strong { color: var(--warn); }
-  .task.alert .task-value strong { color: var(--err); }
-  .task-value span { font-size: 17px; }
-  /* 两栏都按自身内容高度收尾：强制等高会在渠道表下方留出一块
-     有边框的空白，看起来像数据没加载出来。 */
+  .checks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .check { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s3); align-items: center; padding: var(--s2) var(--s5); color: var(--text); text-decoration: none; border-left: 1px solid var(--line-soft); }
+  .check:first-child { padding-left: 0; border-left: 0; }
+  .check:last-child { padding-right: 0; }
+  .check:hover { text-decoration: none; }
+  .check:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; border-radius: var(--r-sm); }
+  .check-label { font-size: 13px; }
+  .check-count { grid-column: 2; grid-row: 1 / 3; display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--muted); }
+  .check-count strong { color: var(--text); font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .check.attention .check-count strong { color: var(--warn); }
+  .check.alert .check-count strong { color: var(--err); }
+  .check.quiet .check-count strong { color: var(--muted-2); }
+  .check-action { font-size: 12px; color: var(--brand); }
+  .check:hover .check-action { text-decoration: underline; }
+  .task-secondary { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s6); padding-top: var(--s3); border-top: 1px solid var(--line-soft); }
+  .task-secondary a { color: var(--muted); font-size: 12px; }
+  .task-secondary a:hover { color: var(--brand); }
   .lower-grid { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: var(--s5); align-items: start; }
   .channel-label { display: inline-flex; align-items: center; gap: 9px; }
   .channel-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--brand); }
@@ -85,27 +93,29 @@ export const dashboardStyles = css`
   .status-copy { color: var(--muted); font-size: 13px; max-width: 420px; overflow-wrap: anywhere; }
   .empty-channel { padding: var(--s6); color: var(--muted); font-size: 12px; text-align: center; }
   @keyframes pulse { 50% { opacity: 0.4; } }
-  @media (max-width: 1700px) {
-    .dashboard-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  }
   @media (max-width: 1100px) {
-    .primary-grid, .lower-grid { grid-template-columns: minmax(0, 1fr) 270px; }
+    .lower-grid { grid-template-columns: minmax(0, 1fr) 270px; }
+    .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .stat { padding: var(--s4); }
   }
   @media (max-width: 960px) {
-    .primary-grid, .lower-grid { grid-template-columns: minmax(0, 1fr); }
+    .lower-grid { grid-template-columns: minmax(0, 1fr); }
     .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .task-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s5); }
-    .task-panel .panel-head { grid-column: 1 / -1; }
     .connection-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .connection-panel .panel-head, .connection-note { grid-column: 1 / -1; }
+  }
+  @media (max-width: 720px) {
+    .checks { grid-template-columns: minmax(0, 1fr); }
+    .check, .check:first-child, .check:last-child { padding: var(--s3) 0; border-left: 0; border-top: 1px solid var(--line-soft); }
+    .check:first-child { border-top: 0; padding-top: 0; }
+    .check:last-child { padding-bottom: 0; }
+    .check-count strong { font-size: 25px; }
   }
   @media (max-width: 480px) {
     .dashboard-head { align-items: flex-start; flex-direction: column; gap: var(--s3); }
     .head-actions { width: 100%; justify-content: space-between; }
     .stat .v { font-size: clamp(18px, 5.1vw, 23px); }
     .stat .hint, .comparison { font-size: 11px; }
-    .task-panel { grid-template-columns: minmax(0, 1fr); }
     .chart-grid { grid-template-columns: 48px minmax(0, 1fr); gap: 5px; }
     .chart, .y-axis { height: 180px; }
     .channel-panel .table-scroll { margin-top: -4px; }

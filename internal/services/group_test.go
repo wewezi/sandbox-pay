@@ -15,9 +15,7 @@ type groupFixture struct {
 	store   *db.Store
 }
 
-// createGroupService 每个用例一个真库（对应 TS 的数组假 repo）——
-// 「写进去再读出来」的行为真库天然满足；env 是一张 key→value 的
-// 字符串表，和 TS 的 fakeConfig(env) 一致。
+// createGroupService 使用隔离的数据库及配置。
 func createGroupService(t *testing.T, env map[string]string) *groupFixture {
 	t.Helper()
 	store := newTestStore(t)
@@ -120,7 +118,7 @@ func TestGroupServiceEnsureSeed(t *testing.T) {
 
 		group2, key2, generated := f.ensureSeed(t)
 
-		// 对应 TS 对 insertGroup/insertKey 的调用计数：真库看行数 + 复用同一行
+		// 重复初始化应复用已有分组和令牌。
 		if n := groupCount(t, f.store); n != 1 {
 			t.Errorf("group rows = %d, want 1", n)
 		}

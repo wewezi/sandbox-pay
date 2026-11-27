@@ -22,8 +22,7 @@ import (
 	"sandbox-pay/internal/services"
 )
 
-// PayPal is a sandbox-only adapter. OAuth refreshes are serialized, while
-// requests use a copied token and never read the SDK's mutable token state.
+// PayPal 仅接入沙箱；OAuth 刷新串行执行，请求使用独立的令牌快照。
 type PayPal struct {
 	cfg      config.Config
 	log      *logger.Logger
@@ -94,8 +93,7 @@ func (p *PayPal) accessToken(cli *paypal.Client) (string, error) {
 	return p.token, nil
 }
 
-// PrepareCreateOrder checks the client and OAuth before the cashier changes
-// its local channel. OAuth failures cannot have created a provider payment.
+// PrepareCreateOrder 在切换本地渠道前检查配置及 OAuth，此阶段不创建上游订单。
 func (p *PayPal) PrepareCreateOrder(orderNos ...string) error {
 	if len(orderNos) > 0 {
 		quote, err := p.payments.EnsurePayPalQuote(orderNos[0], p.rates)
@@ -114,9 +112,8 @@ func (p *PayPal) PrepareCreateOrder(orderNos ...string) error {
 	return err
 }
 
-// send retries an unauthorized request once with a refreshed token. Mutating
-// requests retain the same PayPal-Request-Id across both attempts.
-func (p *PayPal) send(method, path string, body any, requestID string, result any) error {
+// send 在刷新令牌后重试一次 401；写请求沿用同一个 PayPal-Request-Id。
+func (p *PayPal) send(method, path string, body any, requestID string, result any, guards ...func() error) error {
 	cli, err := p.client()
 	if err != nil {
 		return rejectedChannelCreation(err)
@@ -125,6 +122,11 @@ func (p *PayPal) send(method, path string, body any, requestID string, result an
 		token, err := p.accessToken(cli)
 		if err != nil {
 			return rejectedChannelCreation(err)
+		}
+		for _, guard := range guards {
+			if err := guard(); err != nil {
+				return rejectedChannelCreation(err)
+			}
 		}
 		req, err := cli.NewRequest(method, cli.APIBase+path, body)
 		if err != nil {
@@ -152,8 +154,7 @@ func (p *PayPal) send(method, path string, body any, requestID string, result an
 	return fmt.Errorf("PayPal authentication failed")
 }
 
-// The legacy SDK omits reference_id and capture status from its response
-// structs. Keep those security-relevant fields in our decoding types.
+// 补充 SDK 缺失的 reference_id 与 capture 状态，用于核验订单归属和付款结果。
 type paypalOrderResponse struct {
 	ID            string               `json:"id"`
 	Status        string               `json:"status"`
@@ -177,7 +178,7 @@ type paypalCapture struct {
 }
 
 func (p *PayPal) CreateOrder(orderNo, baseURL string) (*PayResult, error) {
-	// Repeated calls reuse the persisted provider order and exchange rate.
+	// 重复请求复用已保存的上游订单与汇率。
 	p.orderMu.Lock()
 	defer p.orderMu.Unlock()
 	order, err := p.store.Orders.FindByOrderNo(orderNo, false)
@@ -219,7 +220,7 @@ func (p *PayPal) CreateOrder(orderNo, baseURL string) (*PayResult, error) {
 			return nil, invalidGatewayResponse("order")
 		}
 	} else {
-		// The displayed quote and retries use the exact same frozen cents/rate.
+		// 展示与重试复用已锁定的金额及汇率。
 		rate, usdCents := *order.ExchangeRate, *order.ForeignAmount
 		callback := apiurl.URL(baseURL, "paypal/callback") + "?orderNo=" + url.QueryEscape(orderNo)
 		body := struct {
@@ -234,7 +235,7 @@ func (p *PayPal) CreateOrder(orderNo, baseURL string) (*PayResult, error) {
 			}},
 			ApplicationContext: &paypal.ApplicationContext{ReturnURL: callback, CancelURL: callback + "&cancel=1"},
 		}
-		if err := p.send(http.MethodPost, "/v2/checkout/orders", body, orderNo, &response); err != nil {
+		if err := p.send(http.MethodPost, "/v2/checkout/orders", body, orderNo, &response, func() error { return p.requirePaymentWindow(orderNo) }); err != nil {
 			var responseError *paypal.ErrorResponse
 			if errors.As(err, &responseError) && responseError.Response != nil {
 				switch responseError.Response.StatusCode {
@@ -277,8 +278,7 @@ func validPayPalApprovalURL(raw string) bool {
 		(u.Hostname() == "www.sandbox.paypal.com" || u.Hostname() == "sandbox.paypal.com")
 }
 
-// CaptureOrder validates the browser token before contacting PayPal. Invalid
-// callbacks never change the local payment state.
+// CaptureOrder 先验证浏览器 token；过期后仅查单以补记已完成付款，不再扣款。
 func (p *PayPal) CaptureOrder(orderNo, token string) (*CaptureResult, error) {
 	unlock := p.payments.LockCashierChannel(orderNo)
 	defer unlock()
@@ -291,26 +291,36 @@ func (p *PayPal) CaptureOrder(orderNo, token string) (*CaptureResult, error) {
 	if order == nil {
 		return nil, httperr.NotFound("订单不存在")
 	}
-	if order.PayMethod != "paypal" || token == "" || order.ProviderOrderID == nil || token != *order.ProviderOrderID {
+	if token == "" || order.ProviderOrderID == nil || token != *order.ProviderOrderID {
+		return p.captureFailed(orderNo, "provider_order_mismatch")
+	}
+	recoveryOnly := order.Status == db.StatusExpired || (order.Status == db.StatusPending && !order.ExpireAt.After(time.Now()))
+	if order.PayMethod != "paypal" && !recoveryOnly {
 		return p.captureFailed(orderNo, "provider_order_mismatch")
 	}
 	if order.Status == db.StatusPaid && order.ThirdPartyTradeNo != nil {
 		return &CaptureResult{Success: true, CaptureID: order.ThirdPartyTradeNo}, nil
 	}
-	if order.Status != db.StatusPending || !order.ExpireAt.After(time.Now()) {
+	if order.Status != db.StatusPending && !recoveryOnly {
 		return p.captureFailed(orderNo, "order_not_pending")
 	}
-	if order.ForeignAmount == nil || order.ForeignCurrency == nil || *order.ForeignCurrency != "USD" {
+	if order.ForeignAmount == nil || *order.ForeignAmount <= 0 || order.ForeignCurrency == nil || *order.ForeignCurrency != "USD" {
 		return p.captureFailed(orderNo, "missing_foreign_amount")
 	}
-	if quote := services.PayPalQuoteForOrder(order); !quote.Available {
-		return p.captureFailed(orderNo, "invalid_paypal_quote")
+	if !recoveryOnly {
+		if quote := services.PayPalQuoteForOrder(order); !quote.Available {
+			return p.captureFailed(orderNo, "invalid_paypal_quote")
+		}
 	}
 	var response paypalOrderResponse
 	path := "/v2/checkout/orders/" + url.PathEscape(token)
-	err = p.send(http.MethodPost, path+"/capture", paypal.CaptureOrderRequest{}, "capture-"+orderNo, &response)
-	if err != nil && alreadyCaptured(err) {
+	if recoveryOnly {
 		err = p.send(http.MethodGet, path, nil, "", &response)
+	} else {
+		err = p.send(http.MethodPost, path+"/capture", paypal.CaptureOrderRequest{}, "capture-"+orderNo, &response, func() error { return p.requirePaymentWindow(orderNo) })
+		if err != nil && (alreadyCaptured(err) || errors.Is(err, errPayPalPaymentExpired)) {
+			err = p.send(http.MethodGet, path, nil, "", &response)
+		}
 	}
 	if err != nil {
 		return p.captureFailed(orderNo, "capture_request_failed")
@@ -340,6 +350,26 @@ func (p *PayPal) CaptureOrder(orderNo, token string) (*CaptureResult, error) {
 	return &CaptureResult{Success: true, CaptureID: &capture.ID}, nil
 }
 
+var errPayPalPaymentExpired = httperr.Conflict("订单已过期，请重新下单")
+
+// 每次写请求前重新检查支付期限，避免 OAuth 刷新或重试越过支付窗口。
+func (p *PayPal) requirePaymentWindow(orderNo string) error {
+	order, err := p.store.Orders.FindByOrderNo(orderNo, false)
+	if err != nil {
+		return err
+	}
+	if order == nil {
+		return httperr.NotFound("订单不存在")
+	}
+	if order.Status == db.StatusExpired || (order.Status == db.StatusPending && !order.ExpireAt.After(time.Now())) {
+		return errPayPalPaymentExpired
+	}
+	if order.Status != db.StatusPending || order.PayMethod != "paypal" {
+		return httperr.Conflict("订单状态不允许 PayPal 支付")
+	}
+	return nil
+}
+
 func alreadyCaptured(err error) bool {
 	var responseError *paypal.ErrorResponse
 	if !errors.As(err, &responseError) {
@@ -366,7 +396,7 @@ func validPayPalAmount(amount *paypal.PurchaseUnitAmount, expected int64) bool {
 	return ok && cents == expected
 }
 
-// Parse decimal amounts without rounding malformed or fractional-cent values.
+// 解析金额时拒绝无效格式及不足一分的精度。
 func paypalAmountCents(value string) (int64, bool) {
 	parts := strings.Split(value, ".")
 	if len(parts) > 2 || parts[0] == "" {
@@ -399,8 +429,7 @@ func paypalAmountCents(value string) (int64, bool) {
 	return whole*100 + fraction, true
 }
 
-// Refund keeps the legacy completed-refund interface. The service uses the
-// structured method below to distinguish pending/unknown outcomes.
+// Refund 保留旧接口；需区分待确认与未知结果的调用使用 RefundWithStatus。
 func (p *PayPal) Refund(captureID string, refundCents int64, currency, reason string) string {
 	id, status, err := p.RefundWithStatus(captureID, refundCents, currency, reason, "")
 	if err != nil || status != "COMPLETED" {
@@ -409,8 +438,8 @@ func (p *PayPal) Refund(captureID string, refundCents int64, currency, reason st
 	return id
 }
 
-// RefundWithStatus accepts a durable operation ID for retrying an uncertain
-// result without issuing a second refund. PENDING is never reported completed.
+// RefundWithStatus 复用持久化操作 ID，未知结果的重试不创建新退款。
+// PENDING 不视为已完成。
 func (p *PayPal) RefundWithStatus(captureID string, refundCents int64, currency, reason, requestID string) (string, string, error) {
 	if captureID == "" || refundCents <= 0 || (currency != "" && currency != "USD") {
 		return "", "FAILED", httperr.BadRequest("PayPal 退款参数无效")
@@ -449,8 +478,7 @@ func (p *PayPal) RefundWithStatus(captureID string, refundCents int64, currency,
 	}
 }
 
-// QueryRefund reconciles an already accepted refund without issuing another
-// POST. Missing or inconsistent data keeps the existing operation uncertain.
+// QueryRefund 仅核对已有退款，不重新派发；缺失或矛盾的结果仍待确认。
 func (p *PayPal) QueryRefund(refundID string, expectedCents int64, expectedCurrency string) (string, error) {
 	if refundID == "" || expectedCents <= 0 || expectedCurrency != "USD" {
 		return "UNKNOWN", httperr.BadRequest("PayPal 退款查询参数无效")

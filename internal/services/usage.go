@@ -72,8 +72,7 @@ func (s *UsageService) GetLogs(opts UsageLogOpts) (*UsagePage, error) {
 		return nil, err
 	}
 	out := &UsagePage{Items: make([]UsageLogDTO, 0), Page: page, PageSize: size}
-	// A concurrent completed request must not make the page and its statistics
-	// describe different filtered sets.
+	// 列表与统计使用同一事务，避免并发写入改变筛选结果。
 	err = s.store.Do(func(tx *db.TxScope) error {
 		logs, total, summary, err := tx.UsageLogs.Search(db.UsageSearchOpts{
 			ProjectIDs: opts.ProjectIDs,

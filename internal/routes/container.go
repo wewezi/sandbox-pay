@@ -9,10 +9,7 @@ import (
 	"sandbox-pay/internal/services"
 )
 
-// Container 手工装配所有依赖，全项目只有这一处知道谁依赖谁。
-//
-// 依赖关系一眼能看完，顺序就是构造顺序 —— 不需要 provider / inject / exports
-// 那一整套元数据。服务之间全靠构造函数传，测试里各自 new 一个塞假依赖即可。
+// Container 统一装配服务、存储及支付渠道。
 type Container struct {
 	Config      config.Config
 	Store       *db.Store
@@ -34,9 +31,7 @@ type Container struct {
 	NativePay *gateways.NativePay
 }
 
-// NewContainer 构造。网关要能拿到 PaymentService（回调入账），
-// PaymentService 又要能拿到 NotifyService（支付成功入队回调），
-// 所以顺序是：基础件 → notify → payment → 网关 → 依赖它们的编排层。
+// NewContainer 按通知、订单状态机、支付渠道的依赖顺序构造服务。
 func NewContainer(cfg config.Config, store *db.Store) *Container {
 	httpc := httpclient.New()
 

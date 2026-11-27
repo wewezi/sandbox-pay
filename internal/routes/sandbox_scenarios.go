@@ -89,8 +89,7 @@ func (a *App) sandboxOrderAccess(r *http.Request, orderNo string) error {
 	return httperr.NotFound("订单不存在")
 }
 
-// RunSandboxTasks performs local state transitions only; callback delivery is
-// handled by the existing notification dispatcher after its transaction commits.
+// RunSandboxTasks 提交本地状态变更，回调由通知任务在事务外投递。
 func (c *Container) RunSandboxTasks() error {
 	if !config.Bool(c.Config, "ENABLE_SANDBOX") {
 		return nil

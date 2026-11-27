@@ -5,7 +5,7 @@ import "context"
 type projectScopeKey struct{}
 type sessionIDKey struct{}
 
-// nil means global access; an empty non-nil slice means no project access.
+// nil 表示全局访问；非 nil 的空切片表示无项目权限。
 func WithProjectScope(ctx context.Context, ids []int64) context.Context {
 	return context.WithValue(ctx, projectScopeKey{}, ids)
 }

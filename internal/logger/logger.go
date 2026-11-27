@@ -1,4 +1,4 @@
-// Package logger 带上下文名的极简 logger：New("PaymentService") + .Log/.Warn/.Error/.Debug。
+// Package logger 输出包含组件名称的日志。
 package logger
 
 import (
@@ -11,9 +11,7 @@ import (
 
 var levelWidth = 5
 
-// silent 置为 true 时只关输出、不改行为。
-// 测试里会故意走失败分支（通知重试耗尽、退款状态不对），
-// 这些 WARN/ERROR 混进 go test 的输出里会让一次全绿的运行看起来像炸了。
+// silent 仅关闭日志输出，供测试中的预期失败分支使用。
 var silent atomic.Bool
 
 func init() {
@@ -31,7 +29,7 @@ type Logger struct {
 // New 创建一个带 context 名的 logger。
 func New(context string) *Logger { return &Logger{context: context} }
 
-// 时间戳和原 TS 版对齐：ISO 去掉 T 和 Z，毫秒保留。
+// stamp 输出 UTC 毫秒时间戳。
 func stamp() string {
 	return time.Now().UTC().Format("2006-01-02 15:04:05.000")
 }

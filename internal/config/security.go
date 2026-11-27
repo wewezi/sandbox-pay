@@ -6,8 +6,7 @@ import (
 	"strings"
 )
 
-// Validate checks settings whose unsafe defaults must prevent startup. Errors
-// identify the setting without including its value.
+// Validate 拒绝不安全的启动配置，错误消息只包含配置名称，不包含值。
 func Validate(c Config) error {
 	secret := strings.TrimSpace(c.Get("JWT_SECRET"))
 	if len(secret) < 32 {
@@ -40,7 +39,7 @@ func Validate(c Config) error {
 	return nil
 }
 
-// TrustedProxyCIDRs is empty by default: forwarding headers then have no effect.
+// TrustedProxyCIDRs 默认为空，此时不采信转发头。
 func TrustedProxyCIDRs(c Config) ([]netip.Prefix, error) {
 	raw := strings.TrimSpace(c.Get("TRUSTED_PROXY_CIDRS"))
 	if raw == "" {

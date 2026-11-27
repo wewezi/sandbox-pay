@@ -9,8 +9,8 @@ import (
 	"sandbox-pay/internal/money"
 )
 
-// Amount is in USD major units. A quote is payable only when Available is true;
-// null amounts avoid presenting a rounded-up minimum as a payable price.
+// PayPalQuote 使用美元；仅 Available 为真时报价可支付。
+// 不可支付的报价不返回金额，避免将最低金额误作实际价格。
 type PayPalQuote struct {
 	Amount       *float64 `json:"amount"`
 	Currency     string   `json:"currency"`
@@ -35,9 +35,7 @@ func paypalConvertedCents(cnyCents int64, rate float64) (int64, string) {
 	return int64(math.Round(converted)), ""
 }
 
-// PayPalQuoteForOrder validates a persisted pending quote, including legacy
-// snapshots that previously forced a below-minimum amount up to one USD cent.
-// It never changes the order or applies a new market rate.
+// PayPalQuoteForOrder 校验已有报价及最低金额，不修改订单或重新换算汇率。
 func PayPalQuoteForOrder(order *db.PaymentOrder) *PayPalQuote {
 	quote := &PayPalQuote{Currency: "USD"}
 	if order == nil {
@@ -71,11 +69,8 @@ func hasPayPalSnapshot(order *db.PaymentOrder) bool {
 	return order.ExchangeRate != nil || order.ForeignAmount != nil || order.ForeignCurrency != nil || order.ProviderOrderID != nil
 }
 
-// EnsurePayPalQuote locks an eligible quote locally before it is displayed or
-// sent to the provider. Concurrent GET/create requests reuse the same snapshot,
-// without changing the selected method or the merchant's original CNY amount.
-// Rate retrieval occurs outside the write transaction and no provider payment
-// is created here. Completed orders are never modified.
+// EnsurePayPalQuote 在展示或下单前锁定报价，并发请求复用同一快照。
+// 汇率查询在事务外执行；此方法不创建上游订单或修改已完成付款。
 func (s *PaymentService) EnsurePayPalQuote(orderNo string, rates *ExchangeRateService) (*PayPalQuote, error) {
 	order, err := s.store.Orders.FindByOrderNo(orderNo, false)
 	if err != nil {

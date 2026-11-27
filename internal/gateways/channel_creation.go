@@ -14,8 +14,7 @@ func rejectedChannelCreation(err error) error {
 	return &channelCreationFailure{err: err, rejected: true}
 }
 
-// ChannelCreationRejected distinguishes a proven rejection (or a failure
-// before submitting the create request) from an unknown provider outcome.
+// ChannelCreationRejected 区分明确拒绝、尚未派发与未知上游结果。
 func ChannelCreationRejected(err error) bool {
 	var failure *channelCreationFailure
 	return errors.As(err, &failure) && failure.rejected

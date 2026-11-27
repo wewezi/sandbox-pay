@@ -10,12 +10,12 @@ import (
 	"sandbox-pay/internal/signature"
 )
 
-// DemoData is produced by the scenario builder, never accepted from HTTP.
+// DemoData 由场景构造器生成，不接受 HTTP 输入。
 type DemoData map[string][]map[string]any
 
 var demoTables = []string{"users", "groups", "api_keys", "project_members", "admin_sessions", "payment_orders", "refund_operations", "notify_queues", "notify_attempts", "sandbox_tasks", "api_usage_logs", "admin_audit_logs", "operation_settings", "operation_runs"}
 
-// DemoAdministrator retains only a login credential when replacing the data.
+// DemoAdministrator 在替换演示数据时保留管理员登录凭证。
 func (s *Store) DemoAdministrator() (*User, error) {
 	u, err := scanUser(s.db.QueryRow(`SELECT id,username,password,role,createdAt,updatedAt,isActive,sessionVersion FROM users WHERE isActive=1 AND role='SuperAdmin' ORDER BY id LIMIT 1`))
 	if err == sql.ErrNoRows {
@@ -24,8 +24,7 @@ func (s *Store) DemoAdministrator() (*User, error) {
 	return u, err
 }
 
-// ReplaceDemoData replaces every application table atomically. A bad reference,
-// amount, timeline or signature rolls the entire replacement back.
+// ReplaceDemoData 原子替换应用数据，引用、金额、时间或签名无效时整体回滚。
 func (s *Store) ReplaceDemoData(data DemoData) error {
 	allowed := map[string]bool{}
 	for _, table := range demoTables {

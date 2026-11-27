@@ -63,6 +63,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -192,7 +212,14 @@
             }
           },
           "400": {
-            "description": "请求参数不正确"
+            "description": "请求参数不正确",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           },
           "401": {
             "description": "未鉴权、凭证失效或会话已撤销"
@@ -204,10 +231,37 @@
             "description": "不存在或不属于当前项目"
           },
           "409": {
-            "description": "状态冲突"
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -219,7 +273,8 @@
               }
             }
           }
-        }
+        },
+        "description": "回执金额使用人民币元及 CNY，实际外币退款金额另行返回。REFUND_NOT_STARTED 表示尚未派发，可修改请求；REFUND_FAILED 表示明确失败；未知结果须使用原 ID 和原金额重试。"
       }
     },
     "/auth/login": {
@@ -293,6 +348,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -434,6 +509,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -565,6 +660,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -642,6 +757,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -710,6 +845,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -799,7 +954,7 @@
     },
     "/admin/stats": {
       "get": {
-        "summary": "订单统计",
+        "summary": "按订单列表筛选条件统计",
         "tags": [
           "管理后台"
         ],
@@ -811,6 +966,54 @@
         "parameters": [
           {
             "name": "groupId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "payMethod",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dateFrom",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dateTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "utcOffset",
             "in": "query",
             "required": false,
             "schema": {
@@ -1155,7 +1358,14 @@
             }
           },
           "400": {
-            "description": "请求参数不正确"
+            "description": "请求参数不正确",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           },
           "401": {
             "description": "未鉴权、凭证失效或会话已撤销"
@@ -1167,10 +1377,37 @@
             "description": "不存在或不属于当前项目"
           },
           "409": {
-            "description": "状态冲突"
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -1182,7 +1419,8 @@
               }
             }
           }
-        }
+        },
+        "description": "回执金额使用人民币元及 CNY，实际外币退款金额另行返回。REFUND_NOT_STARTED 表示尚未派发，可修改请求；REFUND_FAILED 表示明确失败；未知结果须使用原 ID 和原金额重试。"
       }
     },
     "/admin/test-pay": {
@@ -1242,6 +1480,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -1308,6 +1566,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -1450,6 +1728,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -1529,6 +1827,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -1651,6 +1969,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -1717,6 +2055,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -1792,6 +2150,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -1869,6 +2247,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -2063,6 +2461,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -2138,6 +2556,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -2575,6 +3013,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -2678,6 +3136,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -2809,6 +3287,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -2884,6 +3382,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -2959,6 +3477,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -3045,6 +3583,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -3175,6 +3733,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -3241,6 +3819,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -3316,6 +3914,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -3449,6 +4067,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -3921,6 +4559,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -3989,6 +4647,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -4051,6 +4729,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -4113,6 +4811,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -4244,6 +4962,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -4313,6 +5051,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -4379,6 +5137,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -4445,6 +5223,26 @@
           },
           "429": {
             "description": "限流"
+          },
+          "408": {
+            "description": "请求体读取超时（最长 15 秒）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求体超过 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorReceipt"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -4569,17 +5367,20 @@
           "amount": {
             "type": "number",
             "minimum": 0.01,
-            "example": 0.5
+            "example": 0.5,
+            "description": "本次退款人民币金额（元）"
           },
           "reason": {
             "type": "string",
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "退款原因，最多 255 个 UTF-8 字节",
+            "x-maxBytes": 255
           },
           "requestId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "example": "refund_demo_001",
-            "description": "重复退款必须复用原ID"
+            "description": "未知结果的重试须复用原 ID 和原金额；REFUND_FAILED 后可用新 ID，REFUND_NOT_STARTED 后可修改请求"
           }
         },
         "required": [
@@ -4595,7 +5396,8 @@
             "type": "string"
           },
           "refundedAmount": {
-            "type": "number"
+            "type": "number",
+            "description": "已完成的本次人民币退款金额（元）；pending 时为 0"
           },
           "refundTradeNo": {
             "type": "string"
@@ -4612,10 +5414,32 @@
           },
           "currency": {
             "type": "string",
-            "example": "CNY"
+            "example": "CNY",
+            "enum": [
+              "CNY"
+            ],
+            "description": "refundedAmount 的币种，固定为 CNY"
+          },
+          "foreignRefundedAmount": {
+            "type": "number",
+            "minimum": 0.01,
+            "description": "PayPal 已完成退款的实际外币金额；pending 时不返回",
+            "example": 0.05
+          },
+          "foreignCurrency": {
+            "type": "string",
+            "description": "PayPal 上游退款币种",
+            "example": "USD"
           }
         },
-        "required": [],
+        "required": [
+          "orderNo",
+          "refundedAmount",
+          "refundTradeNo",
+          "requestId",
+          "status",
+          "currency"
+        ],
         "additionalProperties": false
       },
       "ScenarioInput": {
@@ -4726,13 +5550,19 @@
         "properties": {
           "username": {
             "type": "string",
-            "minLength": 3,
-            "maxLength": 20
+            "minLength": 1,
+            "maxLength": 20,
+            "description": "用户名长度为 3–20 个 UTF-8 字节",
+            "x-minBytes": 3,
+            "x-maxBytes": 20
           },
           "password": {
             "type": "string",
-            "minLength": 6,
-            "maxLength": 72
+            "minLength": 1,
+            "maxLength": 72,
+            "description": "登录密码长度为 6–72 个 UTF-8 字节，支持已有的 Unicode 密码",
+            "x-minBytes": 6,
+            "x-maxBytes": 72
           }
         },
         "required": [
@@ -4763,12 +5593,19 @@
         "type": "object",
         "properties": {
           "username": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20,
+            "description": "用户名长度为 3–20 个 UTF-8 字节",
+            "x-minBytes": 3,
+            "x-maxBytes": 20
           },
           "password": {
             "type": "string",
             "minLength": 8,
-            "maxLength": 72
+            "maxLength": 72,
+            "description": "团队新密码至少 8 个 Unicode 字符，最多 72 个 UTF-8 字节",
+            "x-maxBytes": 72
           },
           "role": {
             "type": "string",
@@ -5522,6 +6359,53 @@
           }
         },
         "required": []
+      },
+      "ErrorReceipt": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "integer"
+          },
+          "timestamp": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string",
+            "description": "可选的机器可读原因；旧的数值 code 仍表示 HTTP 状态",
+            "examples": [
+              "REFUND_NOT_STARTED",
+              "REFUND_FAILED",
+              "REFUND_RECONCILIATION_REQUIRED",
+              "REQUEST_TOO_LARGE",
+              "REQUEST_TIMEOUT"
+            ]
+          }
+        },
+        "required": [
+          "statusCode",
+          "code",
+          "timestamp",
+          "path",
+          "message",
+          "msg",
+          "correlationId"
+        ],
+        "additionalProperties": false
       }
     }
   }

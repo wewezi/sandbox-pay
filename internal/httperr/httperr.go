@@ -1,6 +1,4 @@
-// Package httperr HTTP 错误。返回即由 routes 的全局错误处理兜住，转成统一错误信封。
-//
-// 只有一个类型 + 状态码，测试里按 Status 断言；构造函数保证默认文案和原 TS 版一致。
+// Package httperr 定义统一 HTTP 错误，供路由层生成错误响应。
 package httperr
 
 import "fmt"
@@ -9,9 +7,17 @@ import "fmt"
 type Error struct {
 	Status  int
 	Message string
+	Code    string
 }
 
 func (e *Error) Error() string { return e.Message }
+
+// WithCode 附加客户端可识别的原因码，保留 HTTP 状态。
+func WithCode(err *Error, code string) *Error {
+	copy := *err
+	copy.Code = code
+	return &copy
+}
 
 func new(status int, msg string) *Error { return &Error{Status: status, Message: msg} }
 
@@ -23,7 +29,7 @@ func Newf(status int, format string, args ...any) *Error {
 // BadRequest 400。
 func BadRequest(msg string) *Error { return new(400, msg) }
 
-// Conflictf 409，格式化。和 Newf(409, ...) 等价，给状态语义的调用点用。
+// Conflictf 生成带格式化消息的 409 错误。
 func Conflictf(format string, args ...any) *Error {
 	return new(409, fmt.Sprintf(format, args...))
 }

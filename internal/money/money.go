@@ -1,10 +1,5 @@
-// Package money 金额一律按整数分（或对应币种最小单位）计算。
-//
-// 不变式：代码里流转、存进数据库的金额都是整数分。元/分的换算只在
-// API 与网关边界上做。规则：
-//   - 永远不要对金额做浮点运算，一律先转成整数分；
-//   - 调外部网关（支付宝/PayPal）时用 ToYuanString 转两位小数字符串；
-//   - 从网关收回时用 YuanStringToCents / YuanToCents 在边界上转分。
+// Package money 提供人民币元与整数分的边界转换。
+// 业务和持久化金额使用整数；上游金额使用两位小数字符串。
 package money
 
 import (
@@ -19,7 +14,6 @@ func YuanToCents(yuan float64) int64 {
 }
 
 // YuanStringToCents 元（"10.00" 这类字符串）→ 整数分，空串/解析失败返回 0。
-// 走浮点再 round，和原 TS 版 Number(value) * 100 的行为一致。
 func YuanStringToCents(value string) int64 {
 	s := strings.TrimSpace(value)
 	if s == "" {

@@ -238,30 +238,19 @@ func (a *App) exportOrders() httpx.Handler {
 			return err
 		}
 		opts := services.TransactionOpts{ProjectIDs: httpx.ProjectScope(r.Context()), GroupID: optInt64(r, "groupId"), Status: queryParam(r, "status"), PayMethod: queryParam(r, "payMethod"), Keyword: queryParam(r, "keyword"), DateFrom: queryParam(r, "dateFrom"), DateTo: queryParam(r, "dateTo"), UTCOffset: offset, Page: "1", PageSize: "200"}
-		result, err := a.c.Admin.GetTransactions(opts)
-		if err != nil {
-			return err
-		}
-		writer, err := csvWriter(w, "sandbox-orders.csv")
-		if err != nil {
-			return err
-		}
-		defer writer.Flush()
-		if err = writer.Write([]string{"订单号", "外部订单号", "商品", "项目", "渠道", "状态", "金额", "累计退款", "手续费", "创建时间", "来源IP"}); err != nil {
-			return err
-		}
-		for page := 1; ; page++ {
-			if r.Context().Err() != nil {
-				return r.Context().Err()
-			}
-			if page > 1 {
-				opts.Page = strconv.Itoa(page)
-				result, err = a.c.Admin.GetTransactions(opts)
-				if err != nil {
-					return err
+		var writer *csv.Writer
+		err = a.c.Admin.ExportTransactions(r.Context(), opts, func(items []services.TransactionItem) error {
+			if writer == nil {
+				var writeErr error
+				writer, writeErr = csvWriter(w, "sandbox-orders.csv")
+				if writeErr != nil {
+					return writeErr
+				}
+				if writeErr = writer.Write([]string{"订单号", "外部订单号", "商品", "项目", "渠道", "状态", "金额", "累计退款", "手续费", "创建时间", "来源IP"}); writeErr != nil {
+					return writeErr
 				}
 			}
-			for _, item := range result.Items {
+			for _, item := range items {
 				external, ip, group := "", "", ""
 				if item.ExternalOrderNo != nil {
 					external = *item.ExternalOrderNo
@@ -276,16 +265,17 @@ func (a *App) exportOrders() httpx.Handler {
 				for i := range row {
 					row[i] = csvCell(row[i])
 				}
-				if err = writer.Write(row); err != nil {
-					return err
+				if writeErr := writer.Write(row); writeErr != nil {
+					return writeErr
 				}
 			}
-			if int64(page)*result.PageSize >= result.Total || len(result.Items) == 0 {
-				break
-			}
+			writer.Flush()
+			return writer.Error()
+		})
+		if writer != nil {
+			writer.Flush()
 		}
-		writer.Flush()
-		return writer.Error()
+		return err
 	}
 }
 func (a *App) exportUsage() httpx.Handler {
@@ -295,43 +285,33 @@ func (a *App) exportUsage() httpx.Handler {
 			return err
 		}
 		opts := services.UsageLogOpts{ProjectIDs: httpx.ProjectScope(r.Context()), GroupID: optInt64(r, "groupId"), APIKeyID: optInt64(r, "apiKeyId"), Keyword: queryParam(r, "keyword"), Method: queryParam(r, "method"), Status: queryParam(r, "status"), DateFrom: queryParam(r, "dateFrom"), DateTo: queryParam(r, "dateTo"), UTCOffset: offset, Page: "1", PageSize: "200"}
-		result, err := a.c.Usage.GetLogs(opts)
-		if err != nil {
-			return err
-		}
-		writer, err := csvWriter(w, "sandbox-usage.csv")
-		if err != nil {
-			return err
-		}
-		defer writer.Flush()
-		if err = writer.Write([]string{"请求ID", "方法", "路径", "HTTP状态", "耗时ms", "项目", "令牌备注", "订单号", "来源IP", "错误", "时间"}); err != nil {
-			return err
-		}
-		for page := 1; ; page++ {
-			if r.Context().Err() != nil {
-				return r.Context().Err()
-			}
-			if page > 1 {
-				opts.Page = strconv.Itoa(page)
-				result, err = a.c.Usage.GetLogs(opts)
-				if err != nil {
-					return err
+		var writer *csv.Writer
+		err = a.c.Usage.ExportLogs(r.Context(), opts, func(items []services.UsageLogDTO) error {
+			if writer == nil {
+				var writeErr error
+				writer, writeErr = csvWriter(w, "sandbox-usage.csv")
+				if writeErr != nil {
+					return writeErr
+				}
+				if writeErr = writer.Write([]string{"请求ID", "方法", "路径", "HTTP状态", "耗时ms", "项目", "令牌备注", "订单号", "来源IP", "错误", "时间"}); writeErr != nil {
+					return writeErr
 				}
 			}
-			for _, item := range result.Items {
+			for _, item := range items {
 				row := []string{item.RequestID, item.Method, item.Path, strconv.Itoa(item.StatusCode), fmt.Sprintf("%.3f", item.DurationMs), item.GroupName, item.APIKeyName, item.OrderNo, item.ClientIP, item.ErrorMessage, item.CreatedAt}
 				for i := range row {
 					row[i] = csvCell(row[i])
 				}
-				if err = writer.Write(row); err != nil {
-					return err
+				if writeErr := writer.Write(row); writeErr != nil {
+					return writeErr
 				}
 			}
-			if int64(page)*result.PageSize >= result.Total || len(result.Items) == 0 {
-				break
-			}
+			writer.Flush()
+			return writer.Error()
+		})
+		if writer != nil {
+			writer.Flush()
 		}
-		writer.Flush()
-		return writer.Error()
+		return err
 	}
 }

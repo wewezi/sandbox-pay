@@ -273,7 +273,7 @@ class SpDeveloperPage extends LitElement {
     const data = value.data;
     const candidate = data.paymentUrl ?? (data.type === 'url' ? data.data : undefined);
     if (typeof candidate !== 'string' || !candidate || token && candidate.includes(token)) return;
-    try { const url = new URL(candidate, location.origin); if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href; } catch { /* Ignore invalid payment URLs. */ }
+    try { const url = new URL(candidate, location.origin); if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href; } catch { /* 无效支付链接不展示。 */ }
   }
 
   private async sendRequest(event: SubmitEvent) {
@@ -304,7 +304,7 @@ class SpDeveloperPage extends LitElement {
       signal.throwIfAborted();
       if (!this.isConnected || run !== this.debugRun) return;
       let parsed: unknown;
-      try { parsed = JSON.parse(text); } catch { /* Preserve a non-JSON response as text. */ }
+      try { parsed = JSON.parse(text); } catch { /* 非 JSON 响应保留原文。 */ }
       const output = this.redactResponse(parsed === undefined ? text || '响应正文为空' : pretty(parsed), token);
       this.debugResult = { status: response.status, durationMs: performance.now() - started, output: output.slice(0, 65536), truncated: output.length > 65536, paymentURL: this.paymentURL(parsed, token) };
     } catch (error: unknown) {
@@ -366,7 +366,7 @@ class SpDeveloperPage extends LitElement {
 
   private renderDebugger() {
     const operation = DEBUG_OPERATIONS.find((operation) => operation.id === this.debugOperation)!;
-    return html`<section class="panel"><div class="panel-head"><h2>在线请求调试</h2><span class="badge info">API 令牌</span></div><p class="developer-note">调试下单、订单查询和退款。请求会在当前环境执行，支付链接需手动打开。同一笔订单复用 externalOrderNo，重试退款复用 requestId。</p>
+    return html`<section class="panel"><div class="panel-head"><h2>在线请求调试</h2><span class="badge info">API 令牌</span></div><p class="developer-note">请求在当前环境执行，支付链接需手动打开。重试下单复用 externalOrderNo；退款结果未知时复用 requestId。</p>
       <form class="developer-form" novalidate @submit=${this.sendRequest}><div class="field"><label for="debugEndpoint">调试接口</label><sp-select id="debugEndpoint" label="调试接口" .value=${this.debugOperation} .options=${DEBUG_OPERATIONS.map((operation) => ({ value: operation.id, label: operation.label }))} @change=${(event: Event) => this.resetDebug((event.currentTarget as SpSelect).value)}></sp-select></div>
       <div class="field"><label for="debugToken">API 令牌</label><input id="debugToken" type="password" required autocomplete="off" spellcheck="false" placeholder="输入当前项目的 API 令牌"></div>
       <div class="field"><label for="queryText">查询参数</label><textarea id="queryText" class="query-input mono" maxlength="10000" placeholder=${operation.method === 'GET' ? 'externalOrderNo=demo_order_001' : 'key=value'} .value=${this.queryText} @input=${(event: Event) => { this.queryText = (event.currentTarget as HTMLTextAreaElement).value; this.debugError = ''; }}></textarea><p class="developer-note">${operation.method === 'GET' ? '查单时填写 orderNo 或 externalOrderNo，且只能选择一项。' : '按 key=value 填写，多项以 & 分隔。'}</p></div>
@@ -377,7 +377,7 @@ class SpDeveloperPage extends LitElement {
   }
 
   private renderVerifier() {
-    return html`<section class="panel"><h2>回调验签</h2><p class="developer-note">粘贴接收到的原始报文与签名信息。密钥只用于浏览器本地计算。</p>
+    return html`<section class="panel"><h2>回调验签</h2><p class="developer-note">密钥仅在浏览器本地使用，不会上传。</p>
       <form class="developer-form" novalidate @submit=${this.verifyCallback}>
         <div class="form-pair"><div class="field"><label for="signingKey">回调签名密钥</label><input id="signingKey" type="password" required autocomplete="off" spellcheck="false" placeholder="输入项目的回调签名密钥" @input=${this.resetVerification}></div>
           <div class="field"><label for="verifyVersion">签名版本</label><sp-select id="verifyVersion" label="签名版本" required .value=${this.verifyVersion} .options=${[{ value: '1', label: '版本 1' }, { value: '2', label: '版本 2' }]} @change=${(event: Event) => { this.verifyVersion = (event.currentTarget as SpSelect).value; this.resetVerification(); }}></sp-select></div></div>
@@ -387,12 +387,12 @@ class SpDeveloperPage extends LitElement {
         <div class="field"><label for="verifySignature">Signature 签名</label><input id="verifySignature" required pattern="[a-fA-F0-9]{64}" maxlength="64" spellcheck="false" placeholder="64 位十六进制签名" .value=${this.verifySignature} @input=${(event: Event) => { this.verifySignature = (event.currentTarget as HTMLInputElement).value; this.resetVerification(); }}></div>
         <p class="developer-note">算法：HMAC-SHA256。签名内容为原始报文 + &amp;timestamp=时间戳 + &amp;nonce=随机串，版本 1 与版本 2 使用相同算法。</p>
         <div class="form-actions"><button class="primary" type="submit" data-verify ?disabled=${this.verifyBusy}>${this.verifyBusy ? '验签中…' : '验证签名'}</button></div>${this.verifyError ? html`<p class="err-text small" role="alert" data-verify-error>${this.verifyError}</p>` : nothing}
-      </form>${this.verification ? html`<div class="verify-result" data-valid=${String(this.verification.valid)} role="status"><strong>${this.verification.valid ? '验签通过' : '签名不匹配'}</strong><p class="developer-note">${this.verification.valid ? '签名与当前密钥和原始报文一致。' : '请检查密钥、报文原始字节与签名头。'}</p><div class="code-header"><span class="developer-note">本地计算签名</span><button type="button" @click=${() => void this.copy('signature', this.verification!.expected)}>${this.copied === 'signature' ? '已复制' : '复制签名'}</button></div><code class="mono">${this.verification.expected}</code></div>` : nothing}</section>`;
+      </form>${this.verification ? html`<div class="verify-result" data-valid=${String(this.verification.valid)} role="status"><strong>${this.verification.valid ? '验签通过' : '签名不匹配'}</strong>${this.verification.valid ? nothing : html`<p class="developer-note">请核对密钥、原始报文与签名头。</p>`}<div class="code-header"><span class="developer-note">本地计算签名</span><button type="button" @click=${() => void this.copy('signature', this.verification!.expected)}>${this.copied === 'signature' ? '已复制' : '复制签名'}</button></div><code class="mono">${this.verification.expected}</code></div>` : nothing}</section>`;
   }
 
   protected override render() {
     if (!this.authorized) return nothing;
-    return html`<main class="wrap"><div class="page-head"><h1>开发者接入</h1><p>查阅接口、调试请求并验证支付回调。</p></div>
+    return html`<main class="wrap"><div class="page-head"><h1>开发者接入</h1></div>
       ${this.metadata ? html`<section class="panel developer-intro"><div class="cell-stack"><div class="response-meta"><strong>${this.metadata.openapi.info?.title || 'Mintweft API'}</strong><span class=${`badge ${this.metadata.sandboxEnabled ? 'info' : 'warn'}`}>${this.metadata.sandboxEnabled ? '沙箱环境' : '当前环境'}</span><span class="developer-note">${this.endpoints.length} 个接口</span></div><span class="api-base mono">${this.metadata.baseUrl}/v1/api</span></div><div class="developer-actions"><a class="download-link" href="/v1/api/openapi.json" download="mintweft-openapi.json">下载 OpenAPI</a><a class="download-link" href="/v1/api/developer/example" download="mintweft-demo.mjs">下载 Node.js 示例</a></div></section>` : nothing}
       ${this.loadError ? html`<section class="panel"><p class="err-text" role="alert">接口文档加载失败：${this.loadError}</p><div><button type="button" @click=${() => void this.load()}>重试加载</button></div></section>` : nothing}
       ${!this.metadata && this.loading ? html`<section class="panel loading-panel" role="status">正在加载接口文档…</section>` : nothing}

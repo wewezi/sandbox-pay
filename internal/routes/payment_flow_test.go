@@ -1,8 +1,7 @@
 // 完整支付生命周期的 e2e：下单 → 查单 → 收银台 → 核销 → 退款 → 后台列表。
 //
 // 走 native 通道，不碰支付宝 / PayPal 的真实沙箱。
-// 对应原 TS src/routes/payment-flow.e2e.spec.ts：用例有先后依赖（共享 orderNo），
-// 和 TS 的 before/after 语义一致 —— 顺序跑，不能并行。
+// 用例共享 orderNo，须按顺序执行。
 package routes
 
 import (

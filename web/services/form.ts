@@ -11,6 +11,31 @@ type ValidatedControl = HTMLElement & {
   maxLength?: number;
 };
 
+const utf8Encoder = new TextEncoder();
+export const utf8Length = (value: string) => utf8Encoder.encode(value).length;
+
+/** 与后台保持相同长度限制，兼容已有的中文账号。 */
+export function usernameValidation(value: string, noWhitespace = false): string | null {
+  const username = value.trim();
+  const length = utf8Length(username);
+  if (length < 3) return '用户名太短，请增加字符。';
+  if (length > 20) return '用户名太长，请缩短后再试。';
+  if (noWhitespace && /[\r\n\t ]/.test(username)) return '用户名不能包含空白字符。';
+  return null;
+}
+
+export function loginPasswordValidation(value: string): string | null {
+  const length = utf8Length(value);
+  if (length < 6) return '密码太短，请补全后再试。';
+  return length > 72 ? '密码太长，请缩短后再试。' : null;
+}
+
+/** 新密码要求至少 8 个字符，登录仍兼容已有的较短密码。 */
+export function teamPasswordValidation(value: string): string | null {
+  if (Array.from(value).length < 8) return '密码至少需要 8 个字符。';
+  return utf8Length(value) > 72 ? '密码太长，请缩短后再试。' : null;
+}
+
 function fieldLabel(control: ValidatedControl): string {
   const labels = Array.from(control.labels ?? []).map((label) => label.textContent?.trim()).filter(Boolean);
   if (labels.length) return labels.join(' ');
@@ -46,7 +71,7 @@ function validationText(control: ValidatedControl): string {
   return `${label}填写不正确，请检查。`;
 }
 
-/** Use with novalidate forms: keep browser constraints and show errors in the page. */
+/** 通过原生表单约束检查，在页面显示错误并聚焦对应字段。 */
 export function validateForm(form: HTMLFormElement): string | null {
   if (form.checkValidity()) return null;
   const invalid = Array.from(form.elements).find((control) => control.matches(':invalid') && control.localName !== 'fieldset')

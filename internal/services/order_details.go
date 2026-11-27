@@ -26,8 +26,7 @@ type OrderNotificationItem struct {
 	Body string `json:"body"`
 }
 
-// TransactionDetail exposes persisted reconciliation fields to authenticated
-// administrators. Signing keys and notification signatures stay on the server.
+// TransactionDetail 向已授权管理员提供对账记录，不返回签名密钥或回调签名。
 type TransactionDetail struct {
 	TransactionItem
 	ReturnURL       *string                 `json:"returnUrl,omitempty"`
@@ -68,8 +67,7 @@ func transactionItem(order *db.PaymentOrder, meta db.OrderMetadata) TransactionI
 	return item
 }
 
-// GetTransaction reads the order and its related records from one database
-// snapshot so a concurrent payment/refund cannot produce contradictory details.
+// GetTransaction 从同一快照读取订单与关联记录，避免并发付款或退款造成矛盾。
 func (s *AdminService) GetTransaction(orderNo string) (*TransactionDetail, error) {
 	var out *TransactionDetail
 	err := s.store.Do(func(tx *db.TxScope) error {

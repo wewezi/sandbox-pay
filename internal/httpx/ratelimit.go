@@ -8,10 +8,7 @@ import (
 	"sandbox-pay/internal/httperr"
 )
 
-// 内存滑动窗口限流。
-//
-// 单进程自托管，计数放内存就够 —— 换 Redis 只是给自己加运维负担。
-// 重启后计数清零，沙箱场景无所谓。
+// 单进程内存滑动窗口限流，重启后计数清零。
 
 // Limiter 按「路由名 + IP」计数的滑动窗口。
 type Limiter struct {
@@ -51,7 +48,7 @@ func (l *Limiter) Allow(name, ip string, limit int, window time.Duration) error 
 	return nil
 }
 
-// Cleanup 清掉 5 分钟没有任何请求的桶，别让 map 无限增长。
+// Cleanup 移除五分钟未使用的计数桶。
 func (l *Limiter) Cleanup() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -82,11 +79,7 @@ func (l *Limiter) StartCleanup(interval time.Duration) (stop func()) {
 	return func() { once.Do(func() { close(done) }) }
 }
 
-// RateLimit 按 IP + 路由名限流的中间件。
-//
-//	name  计数键的前缀，不同路由用不同名字才能各自计数
-//	limit 窗口内允许的请求数
-//	window 窗口长度
+// RateLimit 按 IP 和路由名限制窗口内的请求次数。
 func RateLimit(name string, limit int, window time.Duration) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

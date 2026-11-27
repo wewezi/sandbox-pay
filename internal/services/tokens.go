@@ -8,8 +8,7 @@ import (
 	"sandbox-pay/internal/httperr"
 )
 
-// IssueToken provides the primary creation flow without requiring a new project.
-// A missing project selects the existing default, retaining its paused state.
+// IssueToken 向指定项目签发令牌；未指定时使用默认项目，不改变其启用状态。
 func (s *GroupService) IssueToken(groupID *int64, name string) (*ApiKeyDTO, error) {
 	var group *db.Group
 	var key *db.APIKey

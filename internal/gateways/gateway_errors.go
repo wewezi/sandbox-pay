@@ -18,9 +18,7 @@ import (
 	"sandbox-pay/internal/httperr"
 )
 
-// These stage annotations are produced where an SDK operation fails. Their
-// Error methods are safe for logging; Unwrap retains the original type for
-// classification without exposing SDK request URLs or response content.
+// 按 SDK 失败阶段分类；日志使用安全消息，保留错误类型但不暴露请求或响应内容。
 type gatewayConfigurationError struct {
 	setting string
 	cause   error
@@ -80,17 +78,13 @@ type gatewayErrorClassification struct {
 	providerStatus int
 }
 
-// GatewayError returns only safe, actionable text. It never calls an unknown
-// error's Error method, nor copies provider response messages, URLs or bodies.
-// Classifying an error does not establish whether a payment was created;
-// callers must keep using ChannelCreationRejected for recovery decisions.
+// GatewayError 仅返回安全消息，不调用未知错误的 Error 或转发上游内容。
+// 是否允许恢复渠道仍须用 ChannelCreationRejected 判断。
 func GatewayError(err error, channel string) *httperr.Error {
 	return classifyGatewayError(err, channel).public
 }
 
-// GatewayErrorSummary contains a bounded set of categorical fields suitable
-// for a correlation-ID log. Raw SDK Error() strings must not be logged because
-// some SDKs include request URLs, provider messages and response contents.
+// GatewayErrorSummary 仅记录分类字段，避免 SDK 原始错误泄漏请求或响应内容。
 func GatewayErrorSummary(err error, channel string) string {
 	classification := classifyGatewayError(err, channel)
 	if classification.public == nil {

@@ -17,10 +17,7 @@ type cachedRate struct {
 	expiresAt int64 // Unix 毫秒
 }
 
-// ExchangeRateService 拉实时汇率 + 内存 TTL 缓存。
-//
-// 上游全挂时回落 .env 配的静态汇率 —— 沙箱不能因为一个免费 API 抽风就退不了款。
-// 配置从 .env 读，默认值见 config.Defaults。
+// ExchangeRateService 缓存汇率，上游不可用时使用配置中的固定汇率。
 type ExchangeRateService struct {
 	log  *logger.Logger
 	http httpclient.Client
@@ -43,17 +40,11 @@ func NewExchangeRateService(http httpclient.Client, cfg config.Config) *Exchange
 // GetCnyToUsdRate CNY→USD 汇率。
 func (s *ExchangeRateService) GetCnyToUsdRate() float64 { return s.GetRate("CNY", "USD") }
 
-// GetRate 查 from→to 汇率。
-//
-// 缓存里存的是回落之后的值（含 margin），所以缓存命中就不会再打上游 ——
-// 上游挂掉期间的失败也只在过期时重试一次。
-//
-// 原版是 async，这里改成同步：调用点（退款、下单）本来就要等汇率回来，
-// 没有并发复用的场景，多一层 goroutine 只是噪声。
+// GetRate 返回含调整系数的汇率，固定汇率也按相同 TTL 缓存。
 func (s *ExchangeRateService) GetRate(from, to string) float64 {
 	key := from + "->" + to
 
-	now := time.Now().UnixMilli() // 取在 fetch 之前：耗时不该缩短缓存有效期
+	now := time.Now().UnixMilli()
 
 	s.mu.Lock()
 	cached, ok := s.cache[key]

@@ -13,7 +13,7 @@ import (
 	"sandbox-pay/internal/money"
 )
 
-// PageResult 通用分页信封。items 的元素类型由调用点决定。
+// PageResult 通用分页结果。
 type PageResult[T any] struct {
 	Items    []T   `json:"items"`
 	Total    int64 `json:"total"`
@@ -21,12 +21,7 @@ type PageResult[T any] struct {
 	PageSize int64 `json:"pageSize"`
 }
 
-// StatsResult 后台统计。
-//
-// 只回数，不回展示字符串（`￥1.23`、`33.3%`、`1 笔` 那些）——
-// 金额符号、千分位、百分号是 locale 的事，交给前端 Intl。
-// SuccessRate 是 0..1 的比例，没有订单时为 null 而不是 0，
-// 空账本上「0% 成功率」和「暂无数据」不是一个意思。
+// StatsResult 金额单位为元；没有订单时成功率为 null。
 type StatsResult struct {
 	Amount       float64  `json:"amount"`
 	SuccessCount int64    `json:"successCount"`
@@ -34,8 +29,7 @@ type StatsResult struct {
 	SuccessRate  *float64 `json:"successRate"`
 }
 
-// TransactionOpts 订单列表的过滤 + 分页。分页参数保持 query 原始字符串，
-// 由 service 自己解析 —— 和原版 Number(page) 的口径对齐。
+// TransactionOpts 订单筛选条件及分页参数。
 type TransactionOpts struct {
 	GroupID    *int64
 	ProjectIDs []int64
@@ -77,9 +71,7 @@ type TransactionItem struct {
 	NotifyLastError     *string         `json:"notifyLastError,omitempty"`
 	ClientIP            *string         `json:"clientIp,omitempty"`
 	ClientLocation      *geoip.Location `json:"clientLocation,omitempty"`
-	// 只回时间戳。相对时间（「17分钟前」）由前端的 <sp-time> 算 ——
-	// 在这儿拼字符串等于把响应那一刻钉死，页面挂着不动它永远不变，
-	// 而且用的是服务器时钟不是浏览器时区。
+	// 返回 UTC 时间戳，由浏览器按用户时区展示。
 	CreatedAt string  `json:"createdAt"`
 	UpdatedAt string  `json:"updatedAt"`
 	ExpireAt  string  `json:"expireAt"`
@@ -129,10 +121,21 @@ func NewAdminService(store *db.Store) *AdminService {
 	return &AdminService{log: logger.New("AdminService"), store: store}
 }
 
-// GetStats 统计走 SQL 聚合而不是把行读进内存，
-// 所以不管订单表多大，应用侧都是 O(1)。
+// GetStats 汇总指定分组及权限范围内的订单。
 func (s *AdminService) GetStats(groupID *int64, scopes ...[]int64) (*StatsResult, error) {
-	st, err := s.store.Orders.Stats(groupID, scopes...)
+	var projectIDs []int64
+	if len(scopes) > 0 {
+		projectIDs = scopes[0]
+	}
+	return s.GetFilteredStats(TransactionOpts{GroupID: groupID, ProjectIDs: projectIDs})
+}
+
+func (s *AdminService) GetFilteredStats(opts TransactionOpts) (*StatsResult, error) {
+	st, err := s.store.Orders.FilteredStats(db.SearchOpts{
+		GroupID: opts.GroupID, ProjectIDs: opts.ProjectIDs, Status: parseStatus(opts.Status),
+		PayMethod: opts.PayMethod, DateFrom: opts.DateFrom, DateTo: opts.DateTo,
+		UTCOffset: opts.UTCOffset, Keyword: opts.Keyword,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -247,10 +250,7 @@ func (s *AdminService) GetNotificationStatusScoped(projectIDs []int64, page, pag
 	return &PageResult[NotificationItem]{Items: out, Total: total, Page: p, PageSize: size}, nil
 }
 
-// ReplayNotification 把一条通知重新入队：状态回 Pending、计数清零、lastError 置 NULL。
-//
-// 显式写 nil = 把 lastError 置成 NULL（patch 里出现的 key 就会写），
-// 否则旧错误会一直挂在刚重投的记录上误导人。
+// ReplayNotification 重新入队，并清除上一次投递的重试与错误记录。
 func (s *AdminService) ReplayNotification(id int64, actor string, ip *string) (*ReplayResult, error) {
 	notify, err := s.store.Notifies.FindByID(id)
 	if err != nil {
@@ -315,17 +315,14 @@ func (s *AdminService) ResetData(actor string, ip *string) (*ResetResult, error)
 	return out, nil
 }
 
-// paginate 分页参数收敛：页码至少 1，每页 1..200。
-//
-// 刻意复刻 JS 的 `Math.max(1, Number(page) || 1)`：
-// 空串/非法值不算错误，回落默认值就行。
+// paginate 页码至少为 1，每页 1–200 条；空值及非法值使用默认值。
 func paginate(page, pageSize string) (p, size, offset, limit int64) {
 	pv := int64(math.Max(1, jsNumberOr(page, 1)))
 	sv := int64(math.Min(200, math.Max(1, jsNumberOr(pageSize, 50))))
 	return pv, sv, (pv - 1) * sv, sv
 }
 
-// jsNumberOr `Number(x) || def`：空串、0、非法值统统回落。
+// jsNumberOr 对空值、零及解析失败的输入使用默认值。
 func jsNumberOr(raw string, def float64) float64 {
 	trimmed := strings.TrimSpace(raw)
 	var n float64
@@ -344,8 +341,7 @@ func jsNumberOr(raw string, def float64) float64 {
 	return n
 }
 
-// parseStatus query 里的状态数字 → 过滤条件。空值不筛，非法值也不筛
-// （前端的 select 只会发 ""/"0"/"1"...，非法值说明是手工拼的 URL，别报错）。
+// parseStatus 忽略空值与非整数筛选条件。
 func parseStatus(raw string) *int {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -388,7 +384,7 @@ func statusOf(status int) string {
 	}
 }
 
-// actorName 操作者没传时回落 "admin"（和原版默认参数一致）。
+// actorName 未提供操作者时使用 admin。
 func actorName(actor string) string {
 	if actor == "" {
 		return "admin"

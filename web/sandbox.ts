@@ -16,12 +16,12 @@ const PAY_METHODS = [
   { value: 'paypal', label: 'PayPal · 沙箱支付' },
 ];
 const RECEIPT_STATUS: Record<number, { title: string; label: string; description: string }> = {
-  0: { title: '订单待支付', label: '待支付', description: '订单参数已保存，打开收银台发起支付。' },
-  1: { title: '订单已支付', label: '已支付', description: '这笔订单已有付款记录，可查看支付凭证。' },
-  2: { title: '订单支付失败', label: '支付失败', description: '这笔订单已记录支付失败，可查看订单详情。' },
-  3: { title: '订单退款中', label: '退款中', description: '这笔订单已有退款申请，可查看处理记录。' },
-  4: { title: '订单已退款', label: '已退款', description: '这笔订单已有退款记录，可查看订单详情。' },
-  '-1': { title: '订单已过期', label: '已过期', description: '这笔订单已超过付款期限，可查看记录或创建新的测试订单。' },
+  0: { title: '订单待支付', label: '待支付', description: '打开收银台完成付款。' },
+  1: { title: '订单已支付', label: '已支付', description: '支付凭证已保存在订单详情。' },
+  2: { title: '订单支付失败', label: '支付失败', description: '到订单详情核对失败记录。' },
+  3: { title: '订单退款中', label: '退款中', description: '退款结果尚未确认，可到订单详情继续核对。' },
+  4: { title: '订单已退款', label: '已退款', description: '退款记录已保存在订单详情。' },
+  '-1': { title: '订单已过期', label: '已过期', description: '付款期限已结束，可重新创建测试订单。' },
 };
 type SandboxTask = { id: number; orderNo: string; scenario: string; status: string; runAt: string; createdAt: string; lastError?: string };
 const SCENARIOS = [
@@ -208,7 +208,7 @@ class SpSandboxPage extends LitElement {
         try {
           const url = new URL(value);
           valid = ['http:', 'https:'].includes(url.protocol) && Boolean(url.hostname);
-        } catch { /* Show the field error below. */ }
+        } catch { /* 无效地址由字段校验提示。 */ }
       }
       control.setCustomValidity(valid ? '' : `${label}请填写完整的 HTTP 或 HTTPS 地址。`);
     }
@@ -298,7 +298,7 @@ class SpSandboxPage extends LitElement {
   private scenariosContent() {
     const delayed = ['delayed_paid', 'refund_pending', 'callback_delayed'].includes(this.scenarioKind);
     const refund = this.scenarioKind.startsWith('refund_');
-    return html`<section class="panel scenario-panel"><div class="panel-head"><div class="section-title"><h2>场景模拟</h2><p class="section-copy">验证成功、失败、到账延迟和退款处理；支付与退款场景仅适用于自有通道。</p></div></div>
+    return html`<section class="panel scenario-panel"><div class="panel-head"><div class="section-title"><h2>场景模拟</h2><p class="section-copy">支付与退款场景仅支持自有通道。</p></div></div>
       <form class="scenario-form" novalidate @submit=${this.runScenario}>
         <div class="field scenario-order"><label for="scenarioOrder">订单号</label><input id="scenarioOrder" required maxlength="200" placeholder="创建测试订单后自动填入，或粘贴已有订单号" .value=${this.scenarioOrderNo} ?disabled=${this.scenarioBusy} @input=${(event: Event) => { this.scenarioOrderNo = (event.currentTarget as HTMLInputElement).value; this.scenarioError = ''; }}></div>
         <div class="field"><label for="scenarioKind">测试场景</label><sp-select id="scenarioKind" label="测试场景" .value=${this.scenarioKind} .options=${SCENARIOS} ?disabled=${this.scenarioBusy} @change=${(event: Event) => { this.scenarioKind = (event.currentTarget as SpSelect).value; this.scenarioError = ''; }}></sp-select></div>
@@ -424,16 +424,16 @@ class SpSandboxPage extends LitElement {
     const busy = this.paying || this.resetting || !this.accountLoaded || !this.sandboxEnabled;
     return html`
       <main class="wrap mid">
-        <div class="page-head"><h1>沙箱</h1><p>创建测试订单，验证支付、退款和回调。</p></div>
+        <div class="page-head"><h1>沙箱</h1></div>
         ${this.accountLoaded && !this.sandboxEnabled ? html`<p class="field-note" role="status">沙箱模式已关闭，测试下单、场景模拟和重置数据不可用。</p>` : nothing}
         <div class="sandbox-layout">
           <section class="panel test-panel">
             ${this.result ? this.receiptContent() : html`
-              <div class="section-title"><h2>测试下单</h2><p class="section-copy">填写订单、支付和回调参数，创建后到收银台发起支付。</p></div>
+              <div class="section-title"><h2>测试下单</h2></div>
               <form class="test-form" id="testPay" novalidate @submit=${this.pay}>
                 <div class="form-grid basics-grid">
                   <div class="field"><label for="productName">商品名称</label>
-                    <input id="productName" name="productName" maxlength="200" required placeholder="请输入本次测试的商品名称" .value=${this.productName}
+                    <input id="productName" name="productName" maxlength="200" required placeholder="例如：退款联调订单" .value=${this.productName}
                       ?disabled=${busy} @input=${(event: Event) => this.input('productName', event)}>
                   </div>
                   <div class="field"><label for="amount">金额（元）</label>
@@ -445,7 +445,7 @@ class SpSandboxPage extends LitElement {
                   <div class="form-grid">
                     <div class="field"><label for="payMethod">初始支付方式</label>
                       <sp-select id="payMethod" name="payMethod" label="初始支付方式" .value=${this.payMethod} .options=${PAY_METHODS} required ?disabled=${busy} @change=${this.selectPayMethod}></sp-select>
-                      <p class="field-note">在收银台中发起付款，付款前可切换其他方式。</p>
+                      <p class="field-note">付款前可在收银台切换支付方式。</p>
                     </div>
                     <div class="field"><label for="expireMinutes">订单有效期（分钟）</label>
                       <input id="expireMinutes" name="expireMinutes" type="number" min="1" max="120" step="1" required .value=${this.expireMinutes} ?disabled=${busy} @input=${(event: Event) => this.input('expireMinutes', event)}>
@@ -486,15 +486,15 @@ class SpSandboxPage extends LitElement {
                   </div>
                 </div>
                 ${this.errorMessage ? html`<p class="err-text" role="alert">${this.errorMessage}</p>` : nothing}
-                <div class="submit-row"><span>创建后保留订单号，便于追踪这次联调。</span>
+                <div class="submit-row"><span>订单号用于后续查单和回调核对。</span>
                   <button class="primary" type="submit" ?disabled=${busy}>${this.paying ? '正在创建…' : '创建测试订单'}</button>
                 </div>
               </form>`}
           </section>
           <aside class="sandbox-sidebar"><section class="panel"><h2>联调流程</h2><ol class="steps">
-            <li><div class="step-copy"><strong>创建订单</strong><p>填写商品、支付方式、有效期和商户订单号。测试回调时填写通知地址。</p></div></li>
-            <li><div class="step-copy"><strong>完成支付</strong><p>打开收银台模拟到账，或切换到已配置的支付宝、PayPal 沙箱。</p></div></li>
-            <li><div class="step-copy"><strong>检查记录</strong><p>在订单详情核对渠道单号、支付时间、退款明细和通知结果。</p></div></li>
+            <li><div class="step-copy"><strong>创建订单</strong><p>测试回调时填写通知地址。</p></div></li>
+            <li><div class="step-copy"><strong>完成支付</strong><p>在收银台模拟付款，或使用已配置的沙箱渠道。</p></div></li>
+            <li><div class="step-copy"><strong>核对记录</strong><p>到订单详情核对支付、退款和回调结果。</p></div></li>
           </ol></section>${this.orderPreview()}</aside>
         </div>
         ${this.scenariosContent()}

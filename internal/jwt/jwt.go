@@ -1,7 +1,4 @@
-// Package jwt HS256 JWT 的签发与校验。
-//
-// 只支持 HS256 —— 自托管沙箱，签名和校验都是自己，没有非对称的必要。
-// 校验时硬编码只接受 alg=HS256，避免 alg=none 之类的经典绕过。
+// Package jwt 提供 JWT 签发与校验，仅接受 HS256 算法。
 package jwt
 
 import (
@@ -62,7 +59,7 @@ func ParseExpiresIn(value string) int {
 	return n * factor
 }
 
-// Sign 签发。claims 里的业务字段原样进 payload（sub/username/role 这些）。
+// Sign 将业务 claims 写入 JWT 并签名。
 func Sign(claims map[string]any, secret string, expiresInSeconds int) string {
 	now := time.Now().Unix()
 	body := make(map[string]any, len(claims)+2)
@@ -81,10 +78,8 @@ func Sign(claims map[string]any, secret string, expiresInSeconds int) string {
 	return data + "." + computeSig(data, secret)
 }
 
-// Verify 校验并解出 payload。签名不对、格式不对、过期都返回 nil，不报错 ——
-// 调用方（RequireAuth）统一转 401。
-//
-// 数字保留成 json.Number，回给前端时不会被 float64 格式化带出 .0 之类的尾巴。
+// Verify 校验签名、算法和有效期，失败返回 nil。
+// 数字保留为 json.Number，避免浮点转换影响声明值。
 func Verify(token, secret string) map[string]any {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
@@ -101,7 +96,7 @@ func Verify(token, secret string) map[string]any {
 	if err := json.Unmarshal(mustDecode(head), &header); err != nil {
 		return nil
 	}
-	// 只认 HS256。不校验 alg 就会被 alg=none 之类的伪造 token 骗过去。
+	// 拒绝非 HS256 算法。
 	if alg, _ := header["alg"].(string); alg != "HS256" {
 		return nil
 	}

@@ -48,18 +48,18 @@ func New(cfg config.Config, c *Container, static http.Handler) http.Handler {
 	r.Route(apiurl.Prefix, func(r chi.Router) {
 		r.NotFound(httpx.WriteNotFound)
 		// 支付宝通知独立验签，不与页面及接入方请求共享限流配额。
-		a.registerAlipay(r)
+		a.registerAlipay(r.With(httpx.LimitRequestBody))
 		r.Route("/gateway", func(r chi.Router) {
-			r.Use(a.captureGatewayUsage(), globalLimit)
+			r.Use(a.captureGatewayUsage(), globalLimit, httpx.LimitRequestBody)
 			a.registerGateway(r.With(httpx.RequireAPIKey(c.Store.ApiKeys)))
 		})
 		r.Group(func(r chi.Router) {
 			r.Use(globalLimit)
 			a.registerAuth(r)
-			a.registerAdmin(r)
-			a.registerNativePay(r)
-			a.registerPayPal(r)
-			a.registerDeveloper(r)
+			a.registerAdmin(r.With(httpx.LimitRequestBody))
+			a.registerNativePay(r.With(httpx.LimitRequestBody))
+			a.registerPayPal(r.With(httpx.LimitRequestBody))
+			a.registerDeveloper(r.With(httpx.LimitRequestBody))
 		})
 	})
 
@@ -114,10 +114,7 @@ func pathParam(r *http.Request, name string) string {
 	return value
 }
 
-// callerOf 把守卫塞进 context 的「这次请求属于谁」取出来。
-//
-// RequireAPIKey 保证分组和 Key 都在；这里还是判一次 nil ——
-// 路由写错守卫时宁可当匿名请求（分组 0、无 Key），也别 panic 成 500。
+// callerOf 从鉴权上下文读取订单归属与调用凭证。
 func callerOf(r *http.Request) services.OrderCaller {
 	out := services.OrderCaller{}
 	if g := httpx.Group(r.Context()); g != nil {
@@ -130,7 +127,7 @@ func callerOf(r *http.Request) services.OrderCaller {
 	return out
 }
 
-// mustGroup 取 Key 所属分组。没有则说明守卫没挂，回 401 而不是 panic。
+// mustGroup 要求鉴权上下文包含分组。
 func mustGroup(r *http.Request) (*db.Group, error) {
 	g := httpx.Group(r.Context())
 	if g == nil {
@@ -151,7 +148,7 @@ func actorOf(r *http.Request) string {
 	return "admin:admin"
 }
 
-// clientIP 客户端 IP，空串当「没拿到」（消费方要的是 undefined 语义）。
+// clientIP 未获取到客户端地址时返回 nil。
 func clientIP(r *http.Request) *string {
 	ip := httpx.ClientIP(r)
 	if ip == "" {
@@ -183,8 +180,7 @@ func optStr(r *http.Request, key string) *string {
 	return &v
 }
 
-// pathInt64 取路径参数里的整数 id。解析不出来给 -1 —— 永远匹配不到行，
-// 让 service 抛它自己的「记录不存在」，文案才对得上每个接口。
+// pathInt64 非法 ID 返回 -1，由业务查询统一处理不存在的记录。
 func pathInt64(r *http.Request, name string) int64 {
 	v, err := strconv.ParseInt(pathParam(r, name), 10, 64)
 	if err != nil {

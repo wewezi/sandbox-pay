@@ -8,8 +8,7 @@ import (
 )
 
 // OrdersRepo payment_orders 的数据访问。
-// withAPIKey optionally joins authentication metadata; signing secrets are
-// independent snapshots on the order.
+// withAPIKey 控制是否连接令牌元数据，回调密钥独立保存在订单快照中。
 type OrdersRepo struct {
 	ex executor
 }
@@ -25,12 +24,10 @@ var orderColumns = []string{
 	"signingSecret", "signatureVersion",
 }
 
-// joinAPIKey 只有需要签回调时才 JOIN，Key 列加 k_ 前缀避免和订单列撞名。
+// joinAPIKey 可选连接令牌元数据，令牌列使用 k_ 前缀。
 const joinAPIKey = ` LEFT JOIN "api_keys" k ON k."id" = o."apiKeyId"`
 
-// apiKeyColumns 拼在订单列**之后**的 Key 列，所以带前导逗号 ——
-// 它只给 orders.go 的 selectSQL 用。单查 api_keys 表要用下面的
-// apiKeyAllColumns（不带逗号），拼上去会变成 `SELECT , k."id"` 直接语法错误。
+// apiKeyColumns 接在订单列后，包含前导逗号；独立查询使用 apiKeyAllColumns。
 const apiKeyColumns = `,
   k."id", k."groupId", k."name", k."key",
   k."isActive", k."lastUsedAt", k."createdAt", k."updatedAt", k."keyPrefix", k."keySuffix"`
@@ -41,7 +38,6 @@ func selectSQL(withAPIKey bool) string {
 		cols = append(cols, `o.`+fmt.Sprintf("%q", c))
 	}
 	sqlText := `SELECT ` + strings.Join(cols, ", ")
-	// apiKeyColumns 的前导逗号就是给这里留的：它得接在订单列后面。
 	if withAPIKey {
 		sqlText += apiKeyColumns
 	}
@@ -126,9 +122,7 @@ func scanOrder(sc scanner, withAPIKey bool) (*PaymentOrder, error) {
 		&signingSecret, &o.SignatureVersion,
 	}
 	if withAPIKey {
-		// apiKeyId 为空（后台/测试下单）时 LEFT JOIN 全是 NULL ——
-		// 直接扫进 int64 会报「converting NULL」，所以 Key 的列走 Null* 类型，
-		// 扫完再决定 o.APIKey 是不是 nil。签回调的地方靠它判「这单有没有 Key」。
+		// 可选令牌连接可能返回 NULL，扫描后再判断令牌是否存在。
 		var keyID, keyGroupID sql.NullInt64
 		var keyName, keyHash, keyPrefix, keySuffix sql.NullString
 		var keyActive sql.NullInt64
@@ -227,7 +221,7 @@ func (r *OrdersRepo) many(query string, args ...any) ([]*PaymentOrder, error) {
 	return out, rows.Err()
 }
 
-// Insert 建单。createdAt/updatedAt 一律取当前时间（和原版 @CreateDateColumn 一致）。
+// Insert 创建订单，createdAt、updatedAt 使用当前时间。
 func (r *OrdersRepo) Insert(o *PaymentOrder) error {
 	now := nowSQL()
 	cols := make([]string, 0, len(orderColumns))
@@ -269,7 +263,7 @@ func (r *OrdersRepo) Insert(o *PaymentOrder) error {
 	return err
 }
 
-// Update 按 orderNo 局部更新，顺手刷 updatedAt（原版由 @UpdateDateColumn 负责）。
+// Update 按订单号局部更新，同时更新 updatedAt。
 // patch 的 key 是列名，值为 nil 表示写 NULL。
 func (r *OrdersRepo) Update(orderNo string, patch map[string]any) error {
 	if patch == nil {
@@ -426,10 +420,31 @@ func (r *OrdersRepo) Search(opts SearchOpts) ([]*PaymentOrder, int64, error) {
 	}
 
 	items, err := r.many(
-		selectSQL(false)+where.SQL()+` ORDER BY o."createdAt" DESC LIMIT ? OFFSET ?`,
+		selectSQL(false)+where.SQL()+` ORDER BY o."createdAt" DESC, o."id" DESC LIMIT ? OFFSET ?`,
 		append(append([]any{}, where.Args()...), opts.Limit, opts.Offset)...,
 	)
 	return items, total, err
+}
+
+// ExportPage 在固定快照内使用稳定游标分页。
+func (r *OrdersRepo) ExportPage(opts SearchOpts, beforeID string) ([]*PaymentOrder, error) {
+	where := opts.where()
+	if beforeID != "" {
+		where.Add(`(o."createdAt", o."id") < (SELECT "createdAt", "id" FROM "payment_orders" WHERE "id" = ?)`, beforeID)
+	}
+	return r.many(selectSQL(false)+where.SQL()+` ORDER BY o."createdAt" DESC, o."id" DESC LIMIT ?`,
+		append(append([]any{}, where.Args()...), opts.Limit)...)
+}
+
+// FilteredStats 使用与订单列表相同的筛选条件。
+func (r *OrdersRepo) FilteredStats(opts SearchOpts) (*Stats, error) {
+	where := opts.where()
+	var out Stats
+	err := r.ex.QueryRow(`SELECT COUNT(*),
+		COALESCE(SUM(CASE WHEN o."status" IN (1, 3, 4) THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN o."status" IN (1, 3, 4) THEN o."amount" ELSE 0 END), 0)
+		FROM "payment_orders" o`+where.SQL(), where.Args()...).Scan(&out.TotalCount, &out.SuccessCount, &out.TotalAmountCents)
+	return &out, err
 }
 
 // Stats 后台统计的聚合值。

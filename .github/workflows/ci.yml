@@ -14,16 +14,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
+          cache: pnpm
 
       # 先生成静态产物，Go 的 embed 编译和静态资源测试依赖它。
       - name: Frontend build and type check
         run: |
-          npm ci --no-audit --no-fund
-          npm run build
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Frontend browser regressions
+        run: pnpm test:frontend
 
       # go.mod 里锁的就是这个版本，装同版本才测得准
       - uses: actions/setup-go@v5

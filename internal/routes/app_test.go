@@ -1,7 +1,4 @@
 // 应用外壳的 e2e：探针、错误信封、安全头、CORS、关联 ID、静态资源。
-//
-// 对应原 TS src/http/app.e2e.spec.ts —— 这些都是中间件链的行为，
-// 必须真的走一遍 handler 才测得到。
 package routes
 
 import (
@@ -36,8 +33,6 @@ func TestAppShell(t *testing.T) {
 		b := r.obj()
 		eq(t, "statusCode", num(t, b["statusCode"], "statusCode"), 404)
 		eq(t, "code", num(t, b["code"], "code"), 404)
-		// TS 版 msg 是 'Not Found'；Go 的 httpx.WriteNotFound 把 message 和 msg
-		// 都写成 "Cannot <METHOD> <path>"（Go 侧字面量为准，见最终报告）。
 		eq(t, "msg", str(t, b["msg"], "msg"), "Cannot GET /v1/api/nope")
 		eq(t, "path", str(t, b["path"], "path"), "/v1/api/nope")
 		// 前端 pickMessage 同时看 message 和 msg，两个都得有
@@ -146,7 +141,7 @@ func TestAppShell(t *testing.T) {
 		// 少了这个头，浏览器只看到 last-modified 就按启发式自己定过期，
 		// 改完前端刷新看不到新的（得手动硬刷）。README 承诺「改完刷新即可」。
 		if !h.staticOK {
-			t.Fatal("web/dist 目录不存在，请先运行 npm run build")
+			t.Fatal("web/dist 目录不存在，请先运行 pnpm build")
 		}
 		r := h.do(t, reqSpec{Method: "GET", Path: "/app.css"})
 		eq(t, "status", r.Status, http.StatusOK)

@@ -6,7 +6,7 @@ export type AppRoute = {
 };
 
 export const appRoutes: Readonly<Record<string, AppRoute>> = {
-  '/dashboard': { title: '数据看板', element: 'sp-dashboard-page', admin: true, load: () => import('../dashboard') },
+  '/dashboard': { title: '支付总览', element: 'sp-dashboard-page', admin: true, load: () => import('../dashboard') },
   '/orders': { title: '订单', element: 'sp-orders-page', admin: true, load: () => import('../orders') },
   '/notifications': { title: '使用日志', element: 'sp-notifications-page', admin: true, load: () => import('../notifications') },
   '/groups': { title: 'API令牌', element: 'sp-groups-page', admin: true, load: () => import('../groups') },

@@ -121,7 +121,7 @@ func (s *OperationsService) Backup() (result *BackupInfo, err error) {
 	}
 	for i := settings.BackupKeepCount; i < len(items); i++ {
 		target := filepath.Join(root, items[i].Name)
-		// Only generated files in this exact directory can be pruned.
+		// 仅删除本备份目录中程序生成的文件。
 		if filepath.Dir(target) != root || !backupNamePattern.MatchString(filepath.Base(target)) {
 			return nil, fmt.Errorf("备份路径无效")
 		}
@@ -172,8 +172,7 @@ func (s *OperationsService) RunSchedule(now time.Time) error {
 		last[run.Name] = ParseOperationTime(run.LastRunAt)
 		failed[run.Name] = run.LastError != ""
 	}
-	// A failed attempt must not postpone the next backup or permit retention
-	// cleanup before the pending backup has succeeded.
+	// 备份失败应继续重试，成功前不能清理待保留的数据。
 	if settings.BackupIntervalHours > 0 && (failed["backup"] || now.Sub(last["backup"]) >= time.Duration(settings.BackupIntervalHours)*time.Hour) {
 		if _, err := s.Backup(); err != nil {
 			return err

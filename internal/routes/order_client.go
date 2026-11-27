@@ -9,8 +9,7 @@ import (
 	"sandbox-pay/internal/services"
 )
 
-// orderClient uses only the peer address or a forwarding chain validated by
-// ProxyHeaders. The request body cannot override recorded request metadata.
+// orderClient 仅使用连接地址或已核验的代理链，请求体不能覆盖来源信息。
 func (a *App) orderClient(r *http.Request, caller services.OrderCaller) services.OrderCaller {
 	caller.ClientIP, caller.ClientLocation = nil, nil
 	addr, err := netip.ParseAddr(httpx.ClientIP(r))

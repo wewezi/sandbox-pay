@@ -41,6 +41,10 @@ function initialUTCOffset() {
   const value = raw?.trim() ? Number(raw) : NaN;
   return Number.isInteger(value) && value >= -720 && value <= 840 ? value : -new Date().getTimezoneOffset();
 }
+function initialPage() {
+  const page = Number(new URLSearchParams(location.search).get('page'));
+  return Number.isSafeInteger(page) && page >= 1 ? page : 1;
+}
 type Confirmation = { title: string; message: string; confirmText: string; danger?: boolean };
 
 class SpOrdersPage extends LitElement {
@@ -66,8 +70,8 @@ class SpOrdersPage extends LitElement {
   declare private groups: GroupWithKeys[];
   declare private groupError: string;
   declare private detailOrderNo: string;
+  private appliedFilters: Filters;
   private listRequest: AbortSignal | null = null;
-  private statsRequest: AbortSignal | null = null;
   private readonly utcOffset = initialUTCOffset();
   private readonly actions = new Map<string, AbortSignal>();
   private readonly requests = new RequestController(this, () => this.reload());
@@ -76,9 +80,10 @@ class SpOrdersPage extends LitElement {
     super();
     this.authorized = false;
     this.filters = initialFilters();
+    this.appliedFilters = { ...this.filters, keyword: this.filters.keyword.trim() };
     this.stats = null;
     this.items = [];
-    this.page = 1;
+    this.page = initialPage();
     this.pageSize = PAGE_SIZE;
     this.total = 0;
     this.loading = false;
@@ -101,7 +106,6 @@ class SpOrdersPage extends LitElement {
 
   override disconnectedCallback() {
     this.listRequest = null;
-    this.statsRequest = null;
     this.actions.clear();
     this.busy = new Set();
     this.loading = false;
@@ -111,7 +115,6 @@ class SpOrdersPage extends LitElement {
 
   private reload() {
     void this.load(this.page);
-    void this.loadStats();
   }
 
   private async loadGroups() {
@@ -135,43 +138,34 @@ class SpOrdersPage extends LitElement {
     history.replaceState(history.state, '', url);
   }
 
-  private async loadStats() {
-    if (!this.isConnected || !this.authorized) return;
-    const request = this.requests.next('stats');
-    this.statsRequest = request;
-    try {
-      const stats = await api.get<AdminStats>('/admin/stats', { signal: request });
-      if (!request.aborted && this.statsRequest === request && this.isConnected) this.stats = stats;
-    } catch (error: unknown) {
-      if (!isAbort(error) && !request.aborted && this.isConnected && this.statsRequest === request) fail(error);
-    } finally {
-      if (this.statsRequest === request) this.statsRequest = null;
-      this.requests.release('stats', request);
-    }
-  }
-
   private async load(page: number) {
     if (!this.isConnected || !this.authorized) return;
     const request = this.requests.next('list');
     this.listRequest = request;
-    this.page = Math.max(1, Math.floor(page));
+    const requestedPage = Math.max(1, Math.floor(page));
+    const filters = { ...this.appliedFilters, utcOffset: this.utcOffset };
     this.loading = true;
     this.errorMessage = '';
     try {
-      const result = await api.get<AdminTxPage>('/admin/transactions' + qs({
-        ...this.filters, keyword: this.filters.keyword.trim(), page: this.page, pageSize: PAGE_SIZE,
-        utcOffset: this.utcOffset,
-      }), { signal: request });
+      const [result, stats] = await Promise.all([
+        api.get<AdminTxPage>('/admin/transactions' + qs({ ...filters, page: requestedPage, pageSize: PAGE_SIZE }), { signal: request }),
+        api.get<AdminStats>('/admin/stats' + qs(filters), { signal: request }),
+      ]);
       if (request.aborted || this.listRequest !== request || !this.isConnected) return;
       this.items = result.items;
       this.page = result.page;
       this.pageSize = result.pageSize;
       this.total = result.total;
+      this.stats = stats;
+      this.updateURL();
     } catch (error: unknown) {
       if (!isAbort(error) && !request.aborted && this.isConnected && this.listRequest === request) {
         this.errorMessage = error instanceof Error ? error.message : String(error);
         fail(error);
       }
+      // Promise.all rejects as soon as one request fails. Cancel its sibling
+      // before releasing ownership so a late response cannot affect this view.
+      if (this.listRequest === request) this.requests.abort('list');
     } finally {
       if (this.listRequest === request) {
         this.listRequest = null;
@@ -185,22 +179,45 @@ class SpOrdersPage extends LitElement {
     this.filters = { ...this.filters, [key]: (event.currentTarget as HTMLInputElement | SpSelect | SpDatePicker).value };
   }
 
+  private updateURL() {
+    const url = new URL(location.href);
+    for (const key of [...Object.keys(emptyFilters()), 'page', 'utcOffset']) url.searchParams.delete(key);
+    for (const [key, value] of Object.entries(this.appliedFilters)) if (value) url.searchParams.set(key, value);
+    url.searchParams.set('utcOffset', String(this.utcOffset));
+    if (this.page > 1) url.searchParams.set('page', String(this.page));
+    history.replaceState(history.state, '', url);
+  }
+
+  private applyFilters(filters: Filters) {
+    this.appliedFilters = { ...filters, keyword: filters.keyword.trim() };
+    this.filters = { ...this.appliedFilters };
+    this.page = 1;
+    this.items = [];
+    this.total = 0;
+    this.stats = null;
+    this.updateURL();
+    this.reload();
+  }
+
   private submitFilters(event: SubmitEvent) {
     event.preventDefault();
     const error = validateForm(event.currentTarget as HTMLFormElement);
     if (error) { fail(error); return; }
-    void this.load(1);
+    if (this.filters.dateFrom && this.filters.dateTo && this.filters.dateFrom > this.filters.dateTo) {
+      fail('开始日期不能晚于结束日期。');
+      return;
+    }
+    this.applyFilters(this.filters);
   }
 
   private resetFilters(event: Event) {
     event.preventDefault();
-    this.filters = emptyFilters();
-    void this.load(1);
+    this.applyFilters(emptyFilters());
   }
 
   private changePage(event: CustomEvent<{ page: number }>) {
     const page = event.detail.page;
-    if (Number.isInteger(page) && page >= 1) void this.load(page);
+    if (!this.loading && Number.isInteger(page) && page >= 1) void this.load(page);
   }
 
   private setBusy(orderNo: string, pending: boolean) {
@@ -306,13 +323,13 @@ class SpOrdersPage extends LitElement {
       <td class="small" data-time><time datetime=${order.createdAt}>${dateTime(order.createdAt)}</time>
         <span class="cell-note">${order.payAt ? `支付 ${dateTime(order.payAt)}` : `到期 ${dateTime(order.expireAt) || '未记录'}`}</span></td>
       <td class="acts" data-acts>
+        ${order.status === 'REFUNDING' && order.refundRequestId && order.pendingRefundAmount
+          ? html`<button class="priority-action" data-refund-check ?disabled=${busy} @click=${() => this.checkRefund(order)}>${busy ? '查询中…' : '查询退款'}</button>` : nothing}
         <button class="link" @click=${() => this.showDetails(order.orderNo)}>详情</button>
         ${order.status === 'PENDING' && order.payMethod === 'native'
           ? html`<button class="link" ?disabled=${busy} @click=${() => this.confirmPay(order)}>确认收款</button>` : nothing}
         ${order.status === 'SUCCESS' && refundable(order) > 0.001
           ? html`<button class="link" ?disabled=${busy} @click=${() => this.refund(order)}>退款</button>` : nothing}
-        ${order.status === 'REFUNDING' && order.refundRequestId && order.pendingRefundAmount
-          ? html`<button class="link" ?disabled=${busy} @click=${() => this.checkRefund(order)}>${busy ? '查询中…' : '查询退款'}</button>` : nothing}
         ${order.status !== 'REFUNDING'
           ? html`<button class="link danger" ?disabled=${busy} @click=${() => this.deleteOrder(order)}>删除</button>` : nothing}
       </td>
@@ -329,11 +346,11 @@ class SpOrdersPage extends LitElement {
     ];
     return html`
       <main class="wrap">
-        <div class="orders-head"><div class="page-head"><h1>订单</h1><p>查看接入来源、支付明细、退款与回调记录</p></div>
+        <div class="orders-head"><div class="page-head"><h1>订单</h1></div>
           <button type="button" ?disabled=${this.loading} @click=${() => this.reload()}>${this.loading ? '刷新中…' : '刷新订单'}</button></div>
-        <div class="stats" id="stats">${cards.map(([label, value]) => html`
-          <div class="stat"><div class="k" data-k>${label}</div><div class="v" data-v>${value}</div></div>
-        `)}</div>
+        <dl class="order-summary" id="stats" aria-label="当前筛选范围统计">${cards.map(([label, value]) => html`
+          <div><dt data-k>${label}</dt><dd data-v>${value}</dd></div>
+        `)}</dl>
         <div class="panel">
           <form class="row" id="filters" novalidate @submit=${this.submitFilters} @reset=${this.resetFilters}>
             <div class="field grow">
@@ -374,7 +391,7 @@ class SpOrdersPage extends LitElement {
           ${this.groupError ? html`<p class="err-text small" role="alert">${this.groupError} <button class="link" @click=${() => void this.loadGroups()}>重试</button></p>` : nothing}
         </div>
         <div class="panel" aria-busy=${this.loading ? 'true' : 'false'}>
-          <div class="table-scroll"><table>
+          <div class="table-scroll"><table class="order-table">
             <thead><tr><th>订单 / 外部单号</th><th>接入 / 请求来源</th><th>商品 / 渠道</th><th class="num">金额</th>
               <th class="num">已退</th><th class="num">手续费 / 结算</th><th>订单 / 回调状态</th><th>创建 / 支付时间</th><th>操作</th></tr></thead>
             <tbody id="rows">${repeat(this.items, (order) => order.orderNo, (order) => this.orderRow(order))}</tbody>
@@ -383,7 +400,7 @@ class SpOrdersPage extends LitElement {
           ${!this.items.length ? html`<div class="empty" id="empty" role="status">
             ${this.loading ? '正在加载订单…' : this.errorMessage ? '订单加载失败' : '没有符合条件的订单'}
           </div>` : nothing}
-          <sp-pager .page=${this.page} .pageSize=${this.pageSize} .total=${this.total} @page-change=${this.changePage}></sp-pager>
+          <sp-pager .page=${this.page} .pageSize=${this.pageSize} .total=${this.total} .busy=${this.loading} @page-change=${this.changePage}></sp-pager>
         </div>
       </main>
       ${this.refundOrder ? html`<sp-refund-dialog .order=${this.refundOrder}

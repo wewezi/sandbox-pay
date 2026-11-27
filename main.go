@@ -1,8 +1,4 @@
-// Mintweft —— 一个跑在 2c2G 小机器上的支付沙箱网关。
-//
-// 全部逻辑在 internal/ 下：config/logger/money/signature/apiurl/jwt/
-// httperr/httpclient/validate/db/httpx/services/gateways/routes。
-// 这个文件只做四件事：读 .env、开库、装配、起 HTTP 服务（含优雅退出）。
+// Mintweft 支付沙箱入口。
 package main
 
 import (
@@ -28,14 +24,13 @@ import (
 	"sandbox-pay/internal/services"
 )
 
-// 构建后的前端打进二进制，部署时不用另外安装 Node 或携带静态文件。
+// 前端静态资源随二进制部署。
 //
-//go:generate npm run build
+//go:generate pnpm run build
 //go:embed all:web/dist
 var frontend embed.FS
 
 func main() {
-	// create-admin 是脚本不是服务：读 .env → 开库 → 建/改用户 → 退出。
 	if len(os.Args) > 1 && os.Args[1] == "create-admin" {
 		os.Exit(runCreateAdmin(os.Args[2:]))
 	}
@@ -47,7 +42,7 @@ func main() {
 
 // runServer 起 HTTP 服务，收到 SIGINT/SIGTERM 优雅退出。
 func runServer() int {
-	// 已存在的环境变量优先 —— 便于 systemd/docker 注入而不被仓库里的 .env 覆盖。
+	// 环境变量优先于 .env。
 	config.LoadEnv(".env")
 
 	log := logger.New("Bootstrap")
@@ -71,7 +66,7 @@ func runServer() int {
 	}
 	defer store.Close()
 
-	// 建表 + 确保分组存在（原版是 GroupService 的 onModuleInit）
+	// 初始化默认分组。
 	container := routes.NewContainer(cfg, store)
 	if err := container.Groups.Init(); err != nil {
 		log.Error(fmt.Sprintf("初始化分组失败: %s", err))
@@ -90,6 +85,8 @@ func runServer() int {
 		Addr:              ":" + port,
 		Handler:           app,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	go func() {
@@ -106,7 +103,7 @@ func runServer() int {
 	sig := <-quit
 	log.Log(fmt.Sprintf("%s received, shutting down", sig))
 
-	// 兜底：5 秒还没关干净就强退，别挂在那。
+	// 请求关闭最多等待 5 秒。
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := server.Shutdown(ctx); err != nil {
@@ -125,8 +122,6 @@ func staticHandler() http.Handler {
 }
 
 // startScheduledTasks 后台定时任务：每秒处理通知和沙箱任务，每分钟扫过期订单和运行维护。
-//
-// time.Ticker 就够了：单进程、任务只是扫表，没有 cron 表达式的需求。
 func startScheduledTasks(c *routes.Container) (stop func()) {
 	log := logger.New("ScheduledTasks")
 
@@ -134,7 +129,7 @@ func startScheduledTasks(c *routes.Container) (stop func()) {
 	notify := time.NewTicker(time.Second)
 	sandbox := time.NewTicker(time.Second)
 	operations := time.NewTicker(time.Minute)
-	// 限流桶 5 分钟清一次（窗口最长 1 分钟，留足余量）
+	// 每 5 分钟清理过期限流桶。
 	limiter := time.NewTicker(5 * time.Minute)
 	done := make(chan struct{})
 	go func() {
@@ -295,7 +290,8 @@ func runCreateAdmin(args []string) int {
 		return 1
 	}
 	if role != db.RoleAdmin && role != db.RoleSuperAdmin {
-		role = db.RoleSuperAdmin
+		fmt.Fprintln(os.Stderr, "role must be Admin or SuperAdmin")
+		return 1
 	}
 
 	packageRoot, err := os.Getwd()

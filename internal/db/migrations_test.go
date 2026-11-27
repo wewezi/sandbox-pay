@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,7 +50,7 @@ func TestUpgradePreservesExistingData(t *testing.T) {
 		t.Fatalf("existing user changed: %+v, %v", user, err)
 	}
 	var version int
-	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != latestSchemaVersion {
 		t.Fatalf("version = %d, %v", version, err)
 	}
 	if err := store.Close(); err != nil {
@@ -137,7 +138,7 @@ func TestUpgradeVersion1AddsNullableClientMetadataAndPreservesHistory(t *testing
 		t.Fatal(err)
 	}
 	var version, columns int
-	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != latestSchemaVersion {
 		t.Fatalf("version = %d, err=%v", version, err)
 	}
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('payment_orders') WHERE name IN ('clientIp', 'clientLocation') AND "notnull" = 0`).Scan(&columns); err != nil || columns != 2 {
@@ -173,12 +174,13 @@ func TestUpgradeVersion1AddsNullableClientMetadataAndPreservesHistory(t *testing
 }
 
 func TestUpgradeRefusesFutureDatabaseVersionWithoutChangingOrders(t *testing.T) {
+	futureVersion := latestSchemaVersion + 1
 	path := version1Database(t)
 	conn, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(`PRAGMA user_version = 6`); err != nil {
+	if _, err := conn.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, futureVersion)); err != nil {
 		t.Fatal(err)
 	}
 	conn.Close()
@@ -187,7 +189,7 @@ func TestUpgradeRefusesFutureDatabaseVersionWithoutChangingOrders(t *testing.T) 
 		s.Close()
 		t.Fatal("future database version was accepted")
 	}
-	if !strings.Contains(err.Error(), "版本 6") || !strings.Contains(err.Error(), "版本 5") {
+	if !strings.Contains(err.Error(), fmt.Sprintf("版本 %d", futureVersion)) || !strings.Contains(err.Error(), fmt.Sprintf("版本 %d", latestSchemaVersion)) {
 		t.Fatalf("unexpected future-version error: %v", err)
 	}
 	conn, err = sql.Open("sqlite", path)
@@ -196,7 +198,7 @@ func TestUpgradeRefusesFutureDatabaseVersionWithoutChangingOrders(t *testing.T) 
 	}
 	defer conn.Close()
 	var version, orders, ipColumns int
-	if err := conn.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 6 {
+	if err := conn.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != futureVersion {
 		t.Fatalf("future version changed: %d, err=%v", version, err)
 	}
 	if err := conn.QueryRow(`SELECT COUNT(*) FROM "payment_orders"`).Scan(&orders); err != nil || orders != 1 {

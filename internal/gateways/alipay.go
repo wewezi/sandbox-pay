@@ -36,7 +36,7 @@ type Alipay struct {
 
 	mu  sync.Mutex
 	cli *alipay.Client
-	// Only the refund operation needs this narrow seam for transport tests.
+	// 退款接口可独立替换传输层以验证重试。
 	refundSDK alipayRefundClient
 }
 
@@ -87,11 +87,7 @@ func (a *Alipay) client() (*alipay.Client, error) {
 	return cli, nil
 }
 
-// CreatePagePay 电脑网站支付：返回签名好的跳转 URL。
-//
-// 原版回的是一段自提交 HTML 表单，前端要剥掉里面的 <script> 再手动 submit
-// （CSP 禁 inline script）。这里直接给签名后的 GET URL，前端 location.href
-// 一跳就完事；type 仍然叫 'form'，前端只认 'url' | 'form' 两个字面量。
+// CreatePagePay 返回签名后的网页支付 URL，沿用收银台的 form 类型。
 func (a *Alipay) CreatePagePay(orderNo, baseUrl string) (*PayResult, error) {
 	order, err := a.store.Orders.FindByOrderNo(orderNo, false)
 	if err != nil {
@@ -148,10 +144,7 @@ func (a *Alipay) CreatePagePay(orderNo, baseUrl string) (*PayResult, error) {
 	return &PayResult{Type: "form", Data: u.String()}, nil
 }
 
-// HandleNotify 处理支付宝异步通知，返回回给支付宝的纯文本 "success"/"failure"。
-//
-// 支付宝要的是 text/plain 而不是统一信封 —— 路由层直接把字符串写进响应体。
-// 验签器/凭证缺失以 error 上抛（400），和原版把 SDK 取值放在 try 外面一致。
+// HandleNotify 验证异步通知，按支付宝协议返回 success 或 failure。
 func (a *Alipay) HandleNotify(params map[string]string) (string, error) {
 	sdk, err := a.client()
 	if err != nil {
@@ -169,11 +162,20 @@ func (a *Alipay) HandleNotify(params map[string]string) (string, error) {
 
 	tradeStatus := params["trade_status"]
 	if tradeStatus == "TRADE_SUCCESS" || tradeStatus == "TRADE_FINISHED" {
+		amountCents := money.YuanStringToCents(params["total_amount"])
+		if params["app_id"] != strings.TrimSpace(a.cfg.Get("ALIPAY_APP_ID")) ||
+			strings.TrimSpace(params["trade_no"]) == "" || !validAlipayRefundAmount(params["total_amount"], amountCents) {
+			a.log.Warn("Alipay notify missing valid payment identity or amount")
+			return "failure", nil
+		}
 		// 支付宝回的是 "10.00" 这种元字符串，边界上转成分。
-		if _, err := a.payments.MarkPaidForChannel("alipay", params["out_trade_no"], strp(params["trade_no"]),
-			money.YuanStringToCents(params["total_amount"]), "CNY"); err != nil {
+		paid, err := a.payments.MarkPaidForChannel("alipay", params["out_trade_no"], strp(params["trade_no"]), amountCents, "CNY")
+		if err != nil {
 			// 金额不匹配或其他校验失败 —— 记下来并让支付宝稍后重试。
 			a.log.Error(fmt.Sprintf("Alipay notify rejected for %s: %s", params["out_trade_no"], err))
+			return "failure", nil
+		}
+		if !confirmedAlipayPayment(paid, params["trade_no"]) {
 			return "failure", nil
 		}
 		a.log.Log(fmt.Sprintf("Alipay payment success: %s, trade_no: %s",
@@ -182,10 +184,7 @@ func (a *Alipay) HandleNotify(params map[string]string) (string, error) {
 	return "success", nil
 }
 
-// CreateQrPay 当面付预下单，返回二维码码串（原版的 null 用空串表示）。
-//
-// 建单不存在 / 非待支付 / 任何上游失败都只是「拿不到码」，回空串，
-// 收银台照常渲染线下打款信息。
+// CreateQrPay 创建支付二维码；订单不可支付或查询失败时返回空串。
 func (a *Alipay) CreateQrPay(orderNo, baseUrl string) string {
 	order, err := a.store.Orders.FindByOrderNo(orderNo, false)
 	if err != nil || order == nil || order.Status != db.StatusPending || order.PayMethod != "alipay" || !order.ExpireAt.After(time.Now()) {
@@ -239,8 +238,7 @@ func (a *Alipay) CreateQrPay(orderNo, baseUrl string) string {
 	return rsp.QRCode
 }
 
-// Alipay interprets its absolute deadline in UTC+8. Reusing the stored
-// deadline prevents a later URL or QR retry from extending the payment window.
+// 支付宝期限使用 UTC+8；重试沿用原期限，不延长支付窗口。
 func alipayPaymentDeadline(deadline time.Time) string {
 	return deadline.In(time.FixedZone("CST", 8*60*60)).Format("2006-01-02 15:04:05")
 }
@@ -249,8 +247,7 @@ type alipayRefundClient interface {
 	TradeRefund(context.Context, alipay.TradeRefund) (*alipay.TradeRefundRsp, error)
 }
 
-// Refund preserves the legacy interface. New callers provide their durable
-// operation ID through RefundWithStatus instead of generating an ID per retry.
+// Refund 保留旧退款接口；需重试的调用使用 RefundWithStatus。
 func (a *Alipay) Refund(orderNo string, refundCents int64, reason string) string {
 	var randomID [16]byte
 	if _, err := rand.Read(randomID[:]); err != nil {
@@ -263,8 +260,7 @@ func (a *Alipay) Refund(orderNo string, refundCents int64, reason string) string
 	return id
 }
 
-// RefundWithStatus reuses out_request_no for retries. A timeout or an invalid
-// response cannot prove that Alipay rejected the refund, so it remains UNKNOWN.
+// RefundWithStatus 重试复用 out_request_no；超时或无效响应保留 UNKNOWN 状态。
 func (a *Alipay) RefundWithStatus(orderNo string, refundCents int64, reason, requestID string) (string, string, error) {
 	if orderNo == "" || refundCents <= 0 || requestID == "" || len(requestID) > 64 ||
 		strings.IndexFunc(requestID, func(c rune) bool {
@@ -311,8 +307,7 @@ func (a *Alipay) RefundWithStatus(orderNo string, refundCents int64, reason, req
 		(rsp.FundChange != "Y" && rsp.FundChange != "N") {
 		return "", "UNKNOWN", fmt.Errorf("支付宝退款响应与请求不匹配")
 	}
-	// N with a successful, matching response confirms this operation was
-	// processed before; replaying it must not become another refund.
+	// 匹配的成功响应中 N 表示已处理，重放不能创建第二笔退款。
 	a.log.Log(fmt.Sprintf("Alipay refund confirmed for %s: %s", orderNo, requestID))
 	return requestID, "COMPLETED", nil
 }
@@ -362,10 +357,7 @@ func validAlipayRefundAmount(value string, expected int64) bool {
 	return whole*100+fraction == expected
 }
 
-// QueryAlipayTrade 主动查单：确认支付宝那边真收到钱了才入账。
-//
-// 查询失败、状态未到、金额缺失、markPaid 拒绝 —— 全都只是「这次没确认下来」，
-// 返回 false 且不向上抛（收银台还要继续渲染）。
+// QueryAlipayTrade 核验上游付款并入账；未确认成功时返回 false。
 func (a *Alipay) QueryAlipayTrade(orderNo string) bool {
 	sdk, err := a.client()
 	if err != nil {
@@ -373,8 +365,7 @@ func (a *Alipay) QueryAlipayTrade(orderNo string) bool {
 		return false
 	}
 
-	// The cashier waits for this read before showing the order. A stalled
-	// provider must release it promptly so other payment methods remain usable.
+	// 限制查单等待时间，保持收银台其他支付方式可用。
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	rsp, err := sdk.TradeQuery(ctx, alipay.TradeQuery{OutTradeNo: orderNo})
@@ -391,15 +382,24 @@ func (a *Alipay) QueryAlipayTrade(orderNo string) bool {
 
 	tradeNo := rsp.TradeNo
 	totalAmountCents := money.YuanStringToCents(rsp.TotalAmount)
-	if tradeNo == "" || totalAmountCents <= 0 {
+	if rsp.OutTradeNo != orderNo || tradeNo == "" || !validAlipayRefundAmount(rsp.TotalAmount, totalAmountCents) {
 		a.log.Warn(fmt.Sprintf("Alipay query missing tradeNo/totalAmount for %s, skip markPaid", orderNo))
 		return false
 	}
 
-	if _, err := a.payments.MarkPaidForChannel("alipay", orderNo, &tradeNo, totalAmountCents, "CNY"); err != nil {
+	paid, err := a.payments.MarkPaidForChannel("alipay", orderNo, &tradeNo, totalAmountCents, "CNY")
+	if err != nil {
 		a.log.Error(fmt.Sprintf("Alipay active query markPaid rejected for %s: %s", orderNo, err))
+		return false
+	}
+	if !confirmedAlipayPayment(paid, tradeNo) {
 		return false
 	}
 	a.log.Log(fmt.Sprintf("Alipay active query confirmed paid for %s, tradeNo: %s", orderNo, tradeNo))
 	return true
+}
+
+func confirmedAlipayPayment(order *db.PaymentOrder, tradeNo string) bool {
+	return order != nil && order.PayMethod == "alipay" && order.ThirdPartyTradeNo != nil && *order.ThirdPartyTradeNo == tradeNo &&
+		(order.Status == db.StatusPaid || order.Status == db.StatusRefunding || order.Status == db.StatusRefunded)
 }

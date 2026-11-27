@@ -3,7 +3,7 @@ import { api, isAbort, RequestController, setToken } from './app';
 import type { LoginResult } from './api-types';
 import { sharedStyles } from './styles/shared';
 import { loginStyles } from './styles/login';
-import { validateForm } from './services/form';
+import { loginPasswordValidation, usernameValidation, validateForm } from './services/form';
 import { isAppRoute, navigate } from './services/router';
 
 function safeRedirect() {
@@ -48,6 +48,10 @@ class SpLoginPage extends LitElement {
     event.preventDefault();
     if (this.busy) return;
     const form = event.currentTarget as HTMLFormElement;
+    const username = form.querySelector<HTMLInputElement>('#username');
+    const password = form.querySelector<HTMLInputElement>('#password');
+    username?.setCustomValidity(username.value ? usernameValidation(username.value) ?? '' : '');
+    password?.setCustomValidity(password.value ? loginPasswordValidation(password.value) ?? '' : '');
     this.errorMessage = validateForm(form) || '';
     if (this.errorMessage) return;
     const fields = new FormData(form);
@@ -85,12 +89,15 @@ class SpLoginPage extends LitElement {
           <div class="brand-lockup">
             <h1>Mintweft</h1>
           </div>
-          <form id="form" novalidate aria-busy=${this.busy} @submit=${this.submit} @input=${() => { this.errorMessage = ''; }}>
+          <form id="form" novalidate aria-busy=${this.busy} @submit=${this.submit} @input=${(event: Event) => {
+            if (event.target instanceof HTMLInputElement) event.target.setCustomValidity('');
+            this.errorMessage = '';
+          }}>
             <div class="login-field">
               <label for="username">用户名</label>
               <div class=${this.errorMessage ? 'input-shell invalid' : 'input-shell'}>
                 <input id="username" name="username" autocomplete="username"
-                  autocapitalize="none" spellcheck="false" required minlength="3" maxlength="20"
+                  autocapitalize="none" spellcheck="false" required maxlength="20"
                   ?disabled=${this.busy} aria-invalid=${this.errorMessage ? 'true' : nothing}
                   aria-describedby=${this.errorMessage ? 'login-error' : nothing}>
               </div>
@@ -99,7 +106,7 @@ class SpLoginPage extends LitElement {
               <label for="password">密码</label>
               <div class=${this.errorMessage ? 'input-shell invalid' : 'input-shell'}>
                 <input id="password" name="password" type=${this.passwordVisible ? 'text' : 'password'}
-                  autocomplete="current-password" required minlength="6" maxlength="72"
+                  autocomplete="current-password" required maxlength="72"
                   ?disabled=${this.busy} aria-invalid=${this.errorMessage ? 'true' : nothing}
                   aria-describedby=${this.errorMessage ? 'login-error' : nothing}>
                 <button class="password-toggle" type="button" ?disabled=${this.busy}

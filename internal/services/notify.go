@@ -12,10 +12,7 @@ import (
 	"sandbox-pay/internal/signature"
 )
 
-// PaymentNotification 回调 body 的形状。
-//
-// 字段序 = 原版对象字面量的书写顺序 —— body 字节要和签名时那份完全一致，
-// 换顺序等于换字节，接入方验签就挂了。
+// PaymentNotification 支付回调内容；签名和投递共用序列化后的原始字节。
 type PaymentNotification struct {
 	OrderNo           string  `json:"orderNo"`
 	ExternalOrderNo   *string `json:"externalOrderNo,omitempty"`
@@ -26,10 +23,7 @@ type PaymentNotification struct {
 	ThirdPartyTradeNo *string `json:"thirdPartyTradeNo,omitempty"`
 }
 
-// notifySignature 写进 signature 列的结构。
-//
-// 必须是 struct 而不是 map：Go 的 map 按键名排序，{nonce, sign, timestamp}
-// 和原版 {timestamp, nonce, sign} 的字节顺序对不上。
+// notifySignature 持久化的签名元数据。
 type notifySignature struct {
 	Timestamp string `json:"timestamp"`
 	Nonce     string `json:"nonce"`
@@ -37,10 +31,7 @@ type notifySignature struct {
 	Version   int    `json:"version,omitempty"`
 }
 
-// parseSignature 收窄 JSON.parse 的结果。
-//
-// 非字符串字段一律给空串 —— httpclient.Post 会跳过空值 header，
-// 保持和原版「字段缺失时 header 不发」一致：别兜底成一个空签名头。
+// parseSignature 忽略非字符串字段；缺失的签名字段不发送请求头。
 func parseSignature(raw string) notifySignature {
 	var out notifySignature
 	var parsed any
@@ -66,12 +57,7 @@ func parseSignature(raw string) notifySignature {
 	return out
 }
 
-// NotifyRepo NotifyService 依赖的队列读写。
-//
-// 声明成接口（consumer-side，Go 惯例）：*db.NotifyRepo 天然满足，
-// 生产行为零变化；测试要塞假的 —— 尤其 FindRetryable 需要能返回
-// 真库永远不会返回的行（已 Exhausted 的），来钉住 HandleNotifications
-// 里的守卫分支。
+// NotifyRepo 回调投递所需的队列读写接口。
 type NotifyRepo interface {
 	Insert(in db.InsertNotifyInput) error
 	FindRetryable(limit int64) ([]*db.NotifyQueue, error)
@@ -99,8 +85,7 @@ func NewNotifyService(repo NotifyRepo, http httpclient.Client) *NotifyService {
 	}
 }
 
-// EnqueueNotification signs the serialized body with the supplied secret.
-// Payment orders retain their signing snapshot across API token rotation.
+// EnqueueNotification 使用订单保存的签名密钥，令牌轮换不影响已有回调。
 func (s *NotifyService) EnqueueNotification(notifyURL string, notification PaymentNotification, signingKey string) error {
 	in, err := s.PrepareNotification(notifyURL, notification, signingKey)
 	if err != nil {

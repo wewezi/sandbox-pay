@@ -189,7 +189,7 @@ func (r *ApiKeysRepo) Insert(in InsertKeyInput) (*APIKey, error) {
 	return key, nil
 }
 
-// Update 按 id 局部更新，顺手刷 updatedAt。patch 的 key 是列名，nil 值写 NULL。
+// Update 按 ID 更新指定列及 updatedAt，nil 值写 SQL NULL。
 func (r *ApiKeysRepo) Update(id int64, patch map[string]any) error {
 	if patch == nil {
 		return nil

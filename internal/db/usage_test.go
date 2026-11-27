@@ -183,7 +183,7 @@ func TestUsageMigrationFromEverySupportedVersionStartsWithoutFabricatedHistory(t
 			}
 			defer s.Close()
 			var version int
-			if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+			if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != latestSchemaVersion {
 				t.Fatalf("version = %d, %v", version, err)
 			}
 			items, total, summary, err := s.UsageLogs.Search(UsageSearchOpts{Limit: 20})

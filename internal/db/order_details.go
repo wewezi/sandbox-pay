@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// OrderMetadata contains presentation metadata without loading signing keys.
+// OrderMetadata 提供展示元数据，不加载回调密钥。
 type OrderMetadata struct {
 	GroupName           *string
 	APIKeyName          *string
@@ -16,8 +16,7 @@ type OrderMetadata struct {
 	PendingRefundAmount *int64
 }
 
-// MetadataByOrderNos fetches metadata for a page in one query. Notifications are
-// ordered by creation time and id so the latest result remains deterministic.
+// MetadataByOrderNos 一次读取整页元数据，按创建时间和 ID 选择最新通知。
 func (r *OrdersRepo) MetadataByOrderNos(orderNos []string) (map[string]OrderMetadata, error) {
 	out := make(map[string]OrderMetadata, len(orderNos))
 	if len(orderNos) == 0 {
@@ -62,7 +61,7 @@ func (r *OrdersRepo) MetadataByOrderNos(orderNos []string) (map[string]OrderMeta
 	return out, rows.Err()
 }
 
-// ListByOrderNo returns all delivery records belonging to this order only.
+// ListByOrderNo 查询此订单的全部投递记录。
 func (r *NotifyRepo) ListByOrderNo(orderNo string) ([]*NotifyQueue, error) {
 	rows, err := r.ex.Query(`SELECT `+notifyColumns+` FROM "notify_queues" WHERE "orderNo" = ? ORDER BY "createdAt" DESC, "id" DESC`, orderNo)
 	if err != nil {
@@ -80,9 +79,9 @@ func (r *NotifyRepo) ListByOrderNo(orderNo string) ([]*NotifyQueue, error) {
 	return out, rows.Err()
 }
 
-// ListByOrderNo returns the persisted refund operations in creation order.
+// ListByOrderNo 按创建顺序查询此订单的退款操作。
 func (r *RefundRepo) ListByOrderNo(orderNo string) ([]*RefundOperation, error) {
-	rows, err := r.ex.Query(`SELECT "id", "requestId", "reason", "orderNo", "amount", "tradeNo", "status", "createdAt", "updatedAt"
+	rows, err := r.ex.Query(`SELECT `+refundColumns+`
 		FROM "refund_operations" WHERE "orderNo" = ? ORDER BY "createdAt" ASC, "id" ASC`, orderNo)
 	if err != nil {
 		return nil, err
@@ -90,15 +89,11 @@ func (r *RefundRepo) ListByOrderNo(orderNo string) ([]*RefundOperation, error) {
 	defer rows.Close()
 	out := make([]*RefundOperation, 0)
 	for rows.Next() {
-		var op RefundOperation
-		var tradeNo sql.NullString
-		var createdAt, updatedAt string
-		if err := rows.Scan(&op.ID, &op.RequestID, &op.Reason, &op.OrderNo, &op.Amount, &tradeNo, &op.Status, &createdAt, &updatedAt); err != nil {
+		op, err := scanRefund(rows)
+		if err != nil {
 			return nil, err
 		}
-		op.TradeNo = nullString(tradeNo)
-		op.CreatedAt, op.UpdatedAt = fromSQL(createdAt), fromSQL(updatedAt)
-		out = append(out, &op)
+		out = append(out, op)
 	}
 	return out, rows.Err()
 }

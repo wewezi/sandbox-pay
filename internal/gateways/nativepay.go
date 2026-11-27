@@ -39,7 +39,7 @@ func NewNativePay(cfg config.Config, store *db.Store, payments *services.Payment
 	alipay cashierAlipay, rates ...*services.ExchangeRateService) *NativePay {
 	quotePayments := payments
 	if quotePayments == nil {
-		// Query-only constructions need no settlement dependencies.
+		// 仅查询场景不需要结算依赖。
 		quotePayments = services.NewPaymentService(store, nil, nil)
 	}
 	var orderRates *services.ExchangeRateService
@@ -47,7 +47,7 @@ func NewNativePay(cfg config.Config, store *db.Store, payments *services.Payment
 		orderRates = rates[0]
 	}
 	if orderRates == nil {
-		// Keep legacy/test constructions local even if cfg uses a live provider.
+		// 缺省依赖使用固定汇率，不请求外部服务。
 		orderRates = services.NewExchangeRateService(nil, config.Map{
 			"EXCHANGE_RATE_PROVIDER":     "fixed",
 			"FALLBACK_CNY_TO_USD":        config.String(cfg, "FALLBACK_CNY_TO_USD"),
@@ -91,7 +91,8 @@ func (n *NativePay) CreateOrder(orderNo, baseUrl string) (*PayResult, error) {
 
 // GetCashierInfo 收银台轮询用的订单快照。
 //
-// 已完成支付（含退款中/已退款）优先返回，之后处理关闭、到期、支付宝核实和待支付。
+// 未确认的支付宝订单先做只读上游核实，避免本地到期隐藏已经完成的支付。
+// 已完成支付（含退款中/已退款）始终保持原付款状态，不重新提供支付动作。
 func (n *NativePay) GetCashierInfo(orderNo, baseUrl string) (*CashierInfo, error) {
 	order, err := n.store.Orders.FindByOrderNo(orderNo, false)
 	if err != nil {
@@ -100,16 +101,24 @@ func (n *NativePay) GetCashierInfo(orderNo, baseUrl string) (*CashierInfo, error
 	if order == nil {
 		return nil, httperr.NotFound("订单不存在")
 	}
+	if (order.Status == db.StatusPending || order.Status == db.StatusExpired) && order.PayMethod == "alipay" &&
+		n.alipay != nil && n.alipay.QueryAlipayTrade(orderNo) {
+		refreshed, refreshErr := n.store.Orders.FindByOrderNo(orderNo, false)
+		if refreshErr == nil && refreshed != nil {
+			order = refreshed
+		} else {
+			n.log.Warn("Confirmed payment snapshot lookup failed; keeping the stored cashier state")
+		}
+	}
 
-	// Project names identify the order's actual integration project. Missing
-	// optional metadata must not hide the order or substitute another project.
+	// 可选项目元数据缺失时仍展示订单，不替换为其他项目。
 	projectName := ""
 	if order.GroupID != nil {
 		project, err := n.store.Groups.FindByID(*order.GroupID)
 		if err != nil {
 			n.log.Warn("Cashier project metadata lookup failed; continuing without its name")
 		} else if project != nil {
-			// Copy only the display name, never credentials or the Group model.
+			// 仅返回项目显示名，不返回模型或凭证。
 			projectName = strings.TrimSpace(project.Name)
 		}
 	}
@@ -136,8 +145,7 @@ func (n *NativePay) GetCashierInfo(orderNo, baseUrl string) (*CashierInfo, error
 		info := base()
 		info.Status = "paid"
 		info.PayMethod = orDefault(order.PayMethod, "alipay")
-		// A paid receipt reports the persisted USD debit, including legacy
-		// payments; it must not be repriced or subjected to new quote rules.
+		// 已付款回执使用保存的美元扣款额，不重新报价。
 		if order.PayMethod == "paypal" && order.ForeignAmount != nil && *order.ForeignAmount >= 0 &&
 			order.ForeignCurrency != nil && *order.ForeignCurrency == "USD" {
 			amount := money.ToYuan(*order.ForeignAmount)
@@ -172,29 +180,7 @@ func (n *NativePay) GetCashierInfo(orderNo, baseUrl string) (*CashierInfo, error
 		return info, nil
 	}
 
-	// 主动核实支付宝状态（本地公网异步通知到不了内网时靠它兜底）。
-	// 只认 payMethod，不按订单号前缀猜 —— 所有订单号都以 PAY 开头。
-	if order.PayMethod == "alipay" && n.alipay != nil && n.alipay.QueryAlipayTrade(orderNo) {
-		refreshed, err := n.store.Orders.FindByOrderNo(orderNo, false)
-		if err != nil || refreshed == nil {
-			refreshed = order
-		}
-		info := base()
-		info.Status = "paid"
-		info.PayMethod = orDefault(refreshed.PayMethod, orDefault(order.PayMethod, "alipay"))
-		info.ThirdPartyTradeNo = firstNonEmpty(refreshed.ThirdPartyTradeNo,
-			fmt.Sprintf("ALIPAY_SYNC_%d", time.Now().UnixMilli()))
-		payAt := time.Now()
-		if refreshed.PayAt != nil {
-			payAt = *refreshed.PayAt
-		}
-		s := services.JsTime(payAt)
-		info.PayAt = &s
-		return info, nil
-	}
-
-	// Reading a cashier must never create an external payment. Only the native
-	// channel's configured payment QR is available without an explicit action.
+	// 查看收银台不创建外部付款，仅可展示预配置的自有渠道二维码。
 	qrCodeURL, qrCodeChannel := "", ""
 	switch order.PayMethod {
 	case "", "native", "bank":
@@ -210,7 +196,7 @@ func (n *NativePay) GetCashierInfo(orderNo, baseUrl string) (*CashierInfo, error
 	info.PayMethod = order.PayMethod
 	quote, quoteErr := n.quotePayments.EnsurePayPalQuote(orderNo, n.rates)
 	if quoteErr != nil || quote == nil {
-		// A quote failure must not hide the order or its other payment methods.
+		// 报价失败不影响订单及其他支付方式的展示。
 		quote = &services.PayPalQuote{Currency: "USD", Available: false, Reason: "PayPal 报价暂不可用，请稍后重试"}
 	}
 	info.PayPalQuote = quote
@@ -227,8 +213,7 @@ func (n *NativePay) GetCashierInfo(orderNo, baseUrl string) (*CashierInfo, error
 	return info, nil
 }
 
-// Legacy orders can predate return URL validation. Never publish an executable
-// scheme; an order without a valid destination has an explicit local fallback.
+// 历史返回地址也须校验；无效或可执行的地址改为本地页面。
 func cashierReturnURL(value *string) string {
 	if value != nil {
 		raw := strings.TrimSpace(*value)
@@ -288,6 +273,9 @@ func (n *NativePay) ConfirmPayment(orderNo, tradeNo, walletUser, walletPass stri
 	if err != nil {
 		return nil, err
 	}
+	if paid.Status != db.StatusPaid || paid.PayMethod != "native" || paid.ThirdPartyTradeNo == nil || *paid.ThirdPartyTradeNo != confirmedTradeNo {
+		return nil, httperr.Conflict("订单状态已变更，无法核销")
+	}
 	confirmedTradeNo = firstNonEmpty(paid.ThirdPartyTradeNo, confirmedTradeNo)
 
 	n.log.Log(fmt.Sprintf("Native payment confirmed for %s, tradeNo: %s", orderNo, confirmedTradeNo))
@@ -302,7 +290,7 @@ func orDefault(v, def string) string {
 	return v
 }
 
-// firstNonEmpty 取第一个非空字符串 —— 对应 TS 的 `a ?? b`（指针版）/ `a || b`。
+// firstNonEmpty 未提供或为空时使用默认值。
 func firstNonEmpty(p *string, def string) string {
 	if p == nil || *p == "" {
 		return def
